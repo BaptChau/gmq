@@ -3,7 +3,7 @@
 Application de suivi d'engraissement de broutards avec calcul automatique du **GMQ** (Gain Moyen Quotidien).
 
 - **Backend** : Node.js + Express + better-sqlite3 (base SQLite)
-- **Frontend** : Vue 3 + Vite
+- **Frontend** : Vue 3 + Vite + Vue Router, pages pré-rendues avec vite-ssg
 
 ## Modèle de données
 
@@ -44,32 +44,49 @@ pour l'onglet « Sortis », sans rien perdre de ses pesées.
 - Le **bilan des sortis** (par année et par mère) donne le GMQ moyen, sans les animaux morts,
   et la carcasse moyenne des sorties d'abattoir.
 
-## Site de présentation (`landing.<domaine>`)
+## Site public et espace exploitant (un seul domaine)
 
-Pages statiques (HTML + CSS, sans JavaScript) dans `frontend/landing/` :
-- `/` : accueil ;
-- `/fonctionnement` : guide pas à pas ;
-- `/gmq` : le GMQ expliqué avec un exemple ;
-- `/mentions-legales` et `/confidentialite` : informations légales et RGPD (à mettre à jour si le statut
-  de l'éditeur, l'hébergement ou les données collectées changent, par exemple avec les abonnements payants).
+Un seul domaine sert les deux versions du site :
 
-L'en-tête et le pied de page communs sont dans `frontend/landing/partiels/`, insérés au build par un
-petit plugin Vite (`vite.config.js`). Les styles partagés avec l'application sont dans `frontend/src/tokens.css`.
+| Adresse | Contenu | Accès |
+| --- | --- | --- |
+| `/` | accueil | public (un exploitant connecté est renvoyé vers `/mes-broutards`) |
+| `/fonctionnement` | guide pas à pas | public |
+| `/gmq` | le GMQ expliqué avec un exemple | public |
+| `/mentions-legales`, `/confidentialite` | informations légales et RGPD (à mettre à jour si le statut de l'éditeur, l'hébergement ou les données collectées changent, par exemple avec les abonnements payants) | public |
+| `/connexion`, `/inscription` | formulaire de connexion / de création de compte | public (connecté : renvoyé vers `/mes-broutards`) |
+| `/mes-broutards` | l'application (broutards, pesées, sortis, bilan) | connecté, sinon renvoyé vers `/connexion` |
 
-nginx sert ces pages quand l'hôte commence par `landing.`. Les liens `/connexion` et `/inscription`
-redirigent vers l'application sur le domaine principal (`/?inscription` ouvre directement la création de compte).
-**Mise en ligne** (le site est public et ouvert aux moteurs de recherche) :
-1. DNS : un enregistrement `A` (et `AAAA` si IPv6) pour `landing.mon-domaine.fr` vers l'IP du serveur.
-2. Caddy : ajouter le bloc de `deploy/Caddyfile.exemple` au Caddyfile de `~/proxy`, puis recharger Caddy.
-3. Reconstruire le frontend : `docker compose up -d --build`.
-4. Vérifier depuis l'extérieur : `curl -I https://landing.mon-domaine.fr/` doit répondre `200`.
-5. Déclarer le site dans Google Search Console et y soumettre `https://landing.mon-domaine.fr/sitemap.xml`.
+`/?inscription` (anciens liens) redirige vers `/inscription`. Après connexion ou inscription, l'exploitant arrive
+sur `/mes-broutards` ; la déconnexion ramène à `/`, une session expirée à `/connexion`. Dans l'en-tête du site,
+« Se connecter » / « Créer un compte » deviennent « Mon espace » quand on est connecté.
 
-Référencement : `landing.*` sert `robots.txt` (tout autorisé) et `sitemap.xml`, générés par nginx à partir
-du domaine demandé (rien à configurer). Les anciennes adresses en `.html` redirigent vers les adresses propres.
-L'application, elle, n'est pas indexée (`robots.txt` « Disallow » et en-tête `X-Robots-Tag: noindex`).
+**Code** (`frontend/src`) : Vue Router + [vite-ssg](https://github.com/antfu-collective/vite-ssg).
+- `main.js` : point d'entrée unique ; `router/routes.js` : table des routes ; `router/gardes.js` : redirections de session ;
+- `pages/` : pages publiques ; `layouts/` : mise en page du site (en-tête, pied de page) ; `views/MesBroutards.vue` :
+  l'application ; `components/` : composants de l'application et formulaire de connexion ;
+- `styles/tokens.css` (couleurs, typographie, boutons communs), `styles/site.css` (site, limité à `.site`) et
+  `styles/appli.css` (application, limité à `.appli`).
 
-En dev : http://landing.localhost:5173 (le serveur Vite reproduit le même routage).
+**Référencement** : au build, chaque route est pré-rendue en HTML complet (`dist/index.html`, `dist/gmq.html`…) avec
+son `<title>` et sa meta description (`useHead` dans chaque page), puis l'application Vue reprend la page dans le
+navigateur. `/mes-broutards` est pré-rendue en simple « Chargement… » : l'application ne s'affiche qu'une fois la
+session vérifiée dans le navigateur. Le pré-rendu tourne sous Node : pas d'accès à `window` ou `localStorage`
+en dehors de `onMounted` ou d'une garde testant `typeof window`.
+
+nginx (`frontend/nginx.conf`) sert ces fichiers sous des adresses propres (`/gmq` → `gmq.html`, `/gmq.html` redirige
+vers `/gmq`), répond `404` avec `404.html` pour une adresse inconnue, et génère `robots.txt` (tout autorisé sauf
+`/mes-broutards` et `/api/`) et `sitemap.xml` à partir du domaine demandé (rien à configurer). `/mes-broutards`
+porte en plus l'en-tête `X-Robots-Tag: noindex`.
+
+**Mise en ligne** :
+1. Caddy : remplacer les blocs GMQ du Caddyfile de `~/proxy` par ceux de `deploy/Caddyfile.exemple` (le domaine,
+   et `landing.mon-domaine.fr` redirigé en 301 vers le domaine pour garder les anciens liens), puis recharger Caddy.
+2. Reconstruire le frontend : `docker compose up -d --build`.
+3. Vérifier depuis l'extérieur : `curl -I https://mon-domaine.fr/gmq` doit répondre `200`, et
+   `curl -I https://landing.mon-domaine.fr/gmq` une redirection `301` vers `https://mon-domaine.fr/gmq`.
+4. Dans Google Search Console, déclarer `https://mon-domaine.fr` et y soumettre `https://mon-domaine.fr/sitemap.xml`
+   (l'ancienne propriété `landing.` peut signaler le changement d'adresse).
 
 ## Démarrage
 
@@ -85,10 +102,13 @@ npm run dev      # http://localhost:3000
 ```bash
 cd frontend
 npm install
-npm run dev      # http://localhost:5173
+npm run dev      # http://localhost:5173 (site public et application, sans pré-rendu)
+npm run build    # vite-ssg : pré-rend chaque route dans dist/
+npm run preview  # sert dist/ sur http://localhost:4173, comme nginx en production
 ```
 
-Le frontend proxifie automatiquement `/api` vers le backend (port 3000).
+`npm run dev` et `npm run preview` proxifient `/api` vers le backend, par défaut `http://localhost:3000`.
+Pour viser un autre backend : `API_PROXY_TARGET=http://localhost:3102 npm run dev`.
 
 ## Déploiement Docker (production)
 
@@ -101,7 +121,7 @@ docker compose up -d --build
 ```
 
 Architecture des conteneurs :
-- **frontend** (nginx) : sert l'app Vue compilée et proxifie `/api` vers le backend. Seul service exposé publiquement (port `FRONTEND_PORT`, défaut 8080).
+- **frontend** (nginx) : sert les pages pré-rendues (site public et application) et proxifie `/api` vers le backend. Seul service exposé publiquement (port `FRONTEND_PORT`, défaut 8080).
 - **backend** (Node) : API Express, non exposée directement — accessible uniquement via nginx. La base SQLite est stockée dans un **volume Docker persistant** (`gmq-data`) monté sur `/data`, donc conservée entre les redémarrages.
 
 ### Sûreté pour la production
