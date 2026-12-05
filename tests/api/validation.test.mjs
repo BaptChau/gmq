@@ -64,6 +64,11 @@ describe('PUT /api/broutards/:numero', () => {
     expect((await api.get('/api/broutards/V-EN-COURS')).body).toEqual(avant);
   });
 
+  it('broutard inconnu : 400 sans date (validation d’abord), 404 avec un corps valide', async () => {
+    erreurJson(await api.put('/api/broutards/INCONNU', { rendement: 55 }), 400);
+    erreurJson(await api.put('/api/broutards/INCONNU', { debut_engraissement: '2026-03-01' }), 404);
+  });
+
   it('409 sur un broutard archivé, même avec un corps valide', async () => {
     const avant = (await api.get('/api/broutards/V-ARCHIVE')).body;
     erreurJson(await api.put('/api/broutards/V-ARCHIVE', { debut_engraissement: '2026-02-01', rendement: 60 }), 409);
@@ -96,6 +101,7 @@ describe('POST /api/broutards', () => {
     ['numero blanc', { numero: '   ' }],
     ['numero booléen', { numero: true }],
     ['numero objet', { numero: { a: 1 } }],
+    ['numero nombre', { numero: 3001 }],
     ['debut_engraissement « hier »', { debut_engraissement: 'hier' }],
     ['debut_engraissement impossible (30 février)', { debut_engraissement: '2026-02-30' }],
     ['mere_id objet', { mere_id: { id: 1 } }],
@@ -112,6 +118,24 @@ describe('POST /api/broutards', () => {
       const r = await api.post('/api/broutards', { numero, debut_engraissement: '2024-02-29', ...(mere_id !== undefined ? { mere_id } : {}) });
       expect(r.status, numero).toBe(201);
     }
+  });
+});
+
+describe('valeurs numériques en texte : toujours acceptées', () => {
+  it('mere_id "2" (texte numérique) en POST et PUT', async () => {
+    const r = await api.post('/api/broutards', { numero: 'V-MERE-TEXTE', debut_engraissement: '2026-03-01', mere_id: String(mere.id) });
+    expect(r.status).toBe(201);
+    expect(r.body.mere_numero).toBe('VAL-MERE');
+    const r2 = await api.put('/api/broutards/V-MERE-TEXTE', { debut_engraissement: '2026-03-01', mere_id: String(mere.id) });
+    expect(r2.status).toBe(200);
+    expect(r2.body.mere_numero).toBe('VAL-MERE');
+  });
+
+  it('poids "340" (texte numérique) pour une pesée', async () => {
+    await creerBroutard(api, { numero: 'V-POIDS-TEXTE' });
+    const r = await api.post('/api/broutards/V-POIDS-TEXTE/pesees', { date: '2026-03-01', poids: '340' });
+    expect(r.status).toBe(201);
+    expect(Number(r.body.poids)).toBe(340);
   });
 });
 
@@ -141,6 +165,7 @@ describe('mères : numéro obligatoire et textuel', () => {
     ['vide', ''],
     ['booléen', true],
     ['objet', { a: 1 }],
+    ['nombre', 2203],
   ])('POST et PUT : 400 avec un numéro %s', async (_, numero) => {
     erreurJson(await api.post('/api/meres', { numero }), 400);
     erreurJson(await api.put(`/api/meres/${mere.id}`, { numero }), 400);
@@ -159,6 +184,16 @@ describe('corps JSON mal formé', () => {
     const r = await corpsBrut(method, chemin, '{"numero":', authentifie ? api.token : undefined);
     erreurJson(r, 400);
     expect(r.body.error).toBe('Corps de requête JSON invalide');
+  });
+});
+
+describe('corps trop volumineux', () => {
+  it('413 JSON « Corps de requête trop volumineux »', async () => {
+    const enorme = JSON.stringify({ numero: 'V-ENORME', debut_engraissement: '2026-03-01', bourrage: 'x'.repeat(2_000_000) });
+    const r = await corpsBrut('POST', '/api/broutards', enorme, api.token);
+    erreurJson(r, 413);
+    expect(r.body.error).toBe('Corps de requête trop volumineux');
+    expect((await api.get('/api/broutards/V-ENORME')).status).toBe(404);
   });
 });
 
