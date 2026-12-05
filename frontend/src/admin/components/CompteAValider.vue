@@ -31,10 +31,10 @@ async function valider() {
   occupe.value = true;
   erreurAction.value = null;
   try {
-    await api.valider(e.value.id);
+    const fiche = await api.valider(e.value.id);
     fenetre.value = null;
     annoncer(`Compte de ${nom.value} validé. Un email lui a été envoyé.`);
-    emit('change');
+    emit('change', { exploitant: fiche });
   } catch (err) {
     erreurAction.value = err;
   } finally {

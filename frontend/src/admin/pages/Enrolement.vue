@@ -39,7 +39,13 @@ async function valider() {
     etat.enrolement = null;
     router.push({ name: 'tableau' });
   } catch (e) {
-    erreur.value = e.statut === 400 || e.statut === 401 ? `${e.message} Vérifiez l'heure de votre téléphone et réessayez avec le code suivant.` : e;
+    if (e.statut === 400) {
+      const n = e.donnees?.essais_restants;
+      const reste = typeof n === 'number' ? ` Il reste ${n} essai${n > 1 ? 's' : ''}.` : '';
+      erreur.value = `Code incorrect. Vérifiez l'heure de votre téléphone et réessayez avec le code suivant.${reste}`;
+    } else {
+      erreur.value = e;
+    }
     code.value = '';
   } finally {
     enCours.value = false;
@@ -118,7 +124,7 @@ function annuler() {
         <button type="button" class="b-lien" style="align-self: center; text-decoration: none" @click="annuler">Annuler</button>
       </form>
 
-      <p class="acces-pied">Téléphone perdu ? Générez un nouveau code d'activation sur le serveur avec la commande admin.</p>
+      <p class="acces-pied">Téléphone perdu ? Générez un nouveau code d'activation sur le serveur avec la commande admin-cli.</p>
     </div>
   </main>
 </template>

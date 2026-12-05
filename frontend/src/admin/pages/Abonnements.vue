@@ -17,7 +17,6 @@ const erreur = ref(null);
 
 const ORDRE = ['gratuit', 'standard', 'pro'];
 const LIBELLES = { gratuit: 'Gratuit', standard: 'Standard', pro: 'Pro' };
-const EXEMPLES_LIMITE = { gratuit: 'Ex. : 10 broutards en cours', standard: 'Ex. : sans limite', pro: 'Ex. : plusieurs utilisateurs' };
 // Formulaire des formules : prix saisi en euros (texte libre), converti en centimes à l'enregistrement
 const saisie = reactive({});
 
@@ -27,9 +26,9 @@ async function charger() {
     const [r, f, expl] = await Promise.all([api.reglagesAbonnements(), api.formules(), api.exploitants({ statut: 'actif' })]);
     reglages.value = r;
     nbExploitants.value = expl?.compteurs?.actif ?? expl?.items?.length ?? null;
-    formules.value = ORDRE.map((code) => f.find((x) => x.code === code) || { code, libelle: LIBELLES[code], prix_annuel_centimes: code === 'gratuit' ? 0 : null, limite: '', proposee: code === 'gratuit' });
+    formules.value = ORDRE.map((code) => f.find((x) => x.code === code) || { code, libelle: LIBELLES[code], prix_annuel_centimes: code === 'gratuit' ? 0 : null, limite: null, proposee: code === 'gratuit' });
     for (const x of formules.value) {
-      saisie[x.code] = { prix: x.prix_annuel_centimes == null ? '' : euros(x.prix_annuel_centimes), limite: x.limite || '', proposee: Boolean(x.proposee) };
+      saisie[x.code] = { prix: x.prix_annuel_centimes == null ? '' : euros(x.prix_annuel_centimes), limite: x.limite ?? '', proposee: Boolean(x.proposee) };
     }
     abonnements.value = r.etat === 'gratuit' ? [] : await api.abonnements();
   } catch (e) {
@@ -92,7 +91,14 @@ async function enregistrerFormules() {
       erreurFormules.value = `Prix de la formule ${f.libelle || LIBELLES[f.code]} : indiquez un montant en euros, par exemple 120.`;
       return;
     }
-    liste.push({ code: f.code, libelle: f.libelle || LIBELLES[f.code], prix_annuel_centimes: prix, limite: s.limite.trim(), proposee: s.proposee });
+    // Limite : nombre entier de broutards en cours, vide = sans limite (null)
+    const texteLimite = String(s.limite ?? '').trim();
+    const limite = texteLimite === '' ? null : Number(texteLimite);
+    if (limite !== null && (!Number.isInteger(limite) || limite < 1)) {
+      erreurFormules.value = `Limite de la formule ${f.libelle || LIBELLES[f.code]} : indiquez un nombre entier de broutards, ou laissez vide pour aucune limite.`;
+      return;
+    }
+    liste.push({ code: f.code, libelle: f.libelle || LIBELLES[f.code], prix_annuel_centimes: prix, limite, proposee: s.proposee });
   }
   enregistrement.value = true;
   try {
@@ -147,8 +153,10 @@ async function programmer() {
   try {
     await api.programmerAbonnements({ ...form, essai_jours: Number(form.essai_jours) });
     fenetre.value = null;
-    annoncer(etatAbos.value === 'gratuit' ? 'Activation programmée.' : 'Activation modifiée.');
+    const avant = etatAbos.value;
     await charger();
+    // Date d'aujourd'hui : les abonnements sont actifs tout de suite
+    annoncer(etatAbos.value === 'actif' ? 'Abonnements activés.' : avant === 'gratuit' ? 'Activation programmée.' : 'Activation modifiée.');
   } catch (e) {
     erreurAction.value = e;
   } finally {
@@ -267,7 +275,18 @@ const libelleFormule = (code) => (code ? formules.value.find((f) => f.code === c
               </div>
               <div>
                 <label class="lab" :for="`l-${f.code}`">Limite</label>
-                <input :id="`l-${f.code}`" v-model="saisie[f.code].limite" class="ch haut" :placeholder="EXEMPLES_LIMITE[f.code]" />
+                <input
+                  :id="`l-${f.code}`"
+                  v-model="saisie[f.code].limite"
+                  type="number"
+                  min="1"
+                  step="1"
+                  inputmode="numeric"
+                  class="ch haut"
+                  placeholder="Sans limite"
+                  :aria-describedby="`l-${f.code}-aide`"
+                />
+                <p :id="`l-${f.code}-aide`" class="aide-champ">Broutards en cours au maximum. Vide : sans limite.</p>
               </div>
               <label class="case"><input v-model="saisie[f.code].proposee" type="checkbox" /><span>Proposée aux exploitants</span></label>
             </div>
@@ -354,7 +373,9 @@ const libelleFormule = (code) => (code ? formules.value.find((f) => f.code === c
         <div class="alerte-bloc attention" style="display: block; font-size: 14px">
           <strong>Avant la date d'activation</strong>
           <ul style="margin: 6px 0 0; padding-left: 18px">
-            <li v-if="prixManquants.length">Prix des formules {{ prixManquants.join(' et ') }} à renseigner</li>
+            <li v-if="prixManquants.length">
+              {{ prixManquants.length > 1 ? 'Prix des formules' : 'Prix de la formule' }} {{ prixManquants.join(' et ') }} à renseigner
+            </li>
             <li>Page Tarifs et conditions de vente à publier sur le site</li>
           </ul>
         </div>
