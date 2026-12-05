@@ -14,6 +14,8 @@ concurrency:
 
 env:
   NODE_VERSION: 20
+  # Le lanceur de tests fixe aussi TZ=UTC pour le backend : « aujourd'hui » identique partout
+  TZ: UTC
 
 jobs:
   backend:
@@ -66,6 +68,9 @@ jobs:
         run: npm ci
       # Le lanceur installe le backend (npm ci), le construit s'il y a un build,
       # le seed sur une base temporaire et le démarre sur un port libre.
+      # Suites historiques : VALIDATION_INSCRIPTIONS=false ; suites back-office (api/backoffice) :
+      # une instance chacune avec VALIDATION_INSCRIPTIONS=true, MAIL_OUTBOX_DIR et LOGS_DB_PATH temporaires,
+      # admin créé par la CLI du backend (dist/admin-cli.js).
       - name: Tests API
         working-directory: tests
         run: npm run test:api
@@ -89,6 +94,7 @@ jobs:
       - name: Installer Chromium (Playwright)
         working-directory: tests
         run: npx playwright install --with-deps chromium
+      # Deux instances : historique (VALIDATION_INSCRIPTIONS=false) et back-office (true, admin.html).
       # Les tests @nouvelle-structure s'ignorent d'eux-mêmes si le frontend n'a pas de routeur.
       - name: Tests E2E
         working-directory: tests
