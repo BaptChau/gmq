@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { api } from '../api.js';
 import Icone from './Icone.vue';
+import { lectureSeule } from '../session.js';
 
 const props = defineProps({
   meres: Array,
@@ -36,7 +37,7 @@ async function creer() {
     setTimeout(() => { succes.value = ''; }, 4000);
     emit('cree');
   } catch (e) {
-    emit('erreur', e.message);
+    emit('erreur', e, "Le broutard n'a pas été ajouté.");
   }
 }
 </script>
@@ -48,6 +49,7 @@ async function creer() {
 
     <p v-if="succes" class="bandeau succes" role="status"><Icone nom="valide" /> {{ succes }}</p>
 
+    <fieldset class="saisie" :disabled="lectureSeule">
     <div class="champ">
       <label for="bf-numero">Numéro de boucle</label>
       <span class="exemple">Le numéro inscrit sur la boucle de l'oreille.</span>
@@ -84,5 +86,6 @@ async function creer() {
     </div>
 
     <button class="pleine-largeur" @click="creer"><Icone nom="plus" /> Ajouter ce broutard</button>
+    </fieldset>
   </div>
 </template>

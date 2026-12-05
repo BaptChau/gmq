@@ -2,7 +2,7 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, setToken } from '../api.js';
-import Icone from './Icone.vue';
+import BandeauErreur from './BandeauErreur.vue';
 
 // 'login' (adresse /connexion) ou 'register' (adresse /inscription)
 const props = defineProps({ mode: { type: String, default: 'login' } });
@@ -12,11 +12,13 @@ const router = useRouter();
 const email = ref('');
 const mot_de_passe = ref('');
 const nom = ref('');
-const erreur = ref('');
+const erreur = ref(null); // texte (saisie incomplète) ou ErreurApi (avec code d'incident)
+const enAttente = ref('');
+const MESSAGE_ATTENTE = "Votre compte est en cours de validation. Vous recevrez un email dès qu'il sera prêt."; // compte créé ou connu, mais pas encore validé par l'équipe
 const enCours = ref(false);
 
 async function valider() {
-  erreur.value = '';
+  erreur.value = null;
   if (!email.value || !mot_de_passe.value) {
     erreur.value = 'Merci de renseigner votre email et votre mot de passe.';
     return;
@@ -27,10 +29,15 @@ async function valider() {
       props.mode === 'login'
         ? await api.login({ email: email.value, mot_de_passe: mot_de_passe.value })
         : await api.register({ email: email.value, mot_de_passe: mot_de_passe.value, nom: nom.value });
-    setToken(data.token);
-    emit('connecte', data.exploitant);
+    if (data.token) {
+      setToken(data.token);
+      emit('connecte', data.exploitant);
+    } else if (data.statut === 'en_attente') {
+      enAttente.value = data.message || MESSAGE_ATTENTE;
+    }
   } catch (e) {
-    erreur.value = e.message;
+    if (e.donnees?.statut === 'en_attente') enAttente.value = e.message || MESSAGE_ATTENTE;
+    else erreur.value = e;
   } finally {
     enCours.value = false;
   }
@@ -39,14 +46,19 @@ async function valider() {
 // Passe de la connexion à l'inscription (et inversement) en changeant d'adresse :
 // la page reste la même, l'email déjà saisi est conservé.
 function basculer() {
-  erreur.value = '';
+  erreur.value = null;
   router.push(props.mode === 'login' ? '/inscription' : '/connexion');
 }
 </script>
 
 <template>
   <div class="login-wrap">
-    <div class="card login-card">
+    <div v-if="enAttente" class="card login-card" role="status">
+      <h1 class="login-titre">Compte en cours de validation</h1>
+      <p class="aide">{{ enAttente }}</p>
+      <p class="bascule"><RouterLink to="/">Retour à l'accueil</RouterLink></p>
+    </div>
+    <div v-else class="card login-card">
       <h1 class="login-titre">{{ mode === 'login' ? 'Connexion' : 'Créer un compte' }}</h1>
       <p class="aide">
         {{ mode === 'login'
@@ -54,7 +66,7 @@ function basculer() {
           : 'Quelques secondes suffisent. Vous pourrez ajouter vos animaux juste après.' }}
       </p>
 
-      <p v-if="erreur" class="bandeau erreur" role="alert"><Icone nom="alerte" /> {{ erreur }}</p>
+      <BandeauErreur v-if="erreur" :erreur="erreur" />
 
       <div v-if="mode === 'register'" class="champ">
         <label for="lg-nom">Nom de l'exploitation (facultatif)</label>
@@ -76,6 +88,7 @@ function basculer() {
           :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
           @keyup.enter="valider"
         />
+        <RouterLink v-if="mode === 'login'" class="lien-mdp" to="/mot-de-passe-oublie">Mot de passe oublié ?</RouterLink>
       </div>
 
       <button class="pleine-largeur" :disabled="enCours" @click="valider">

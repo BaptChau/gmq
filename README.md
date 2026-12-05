@@ -74,7 +74,10 @@ sur `/mes-broutards` ; la déconnexion ramène à `/`, une session expirée à `
 - `pages/` : pages publiques ; `layouts/` : mise en page du site (en-tête, pied de page) ; `views/MesBroutards.vue` :
   l'application ; `components/` : composants de l'application et formulaire de connexion ;
 - `styles/tokens.css` (couleurs, typographie, boutons communs), `styles/site.css` (site, limité à `.site`) et
-  `styles/appli.css` (application, limité à `.appli`).
+  `styles/appli.css` (application, limité à `.appli`) ;
+- `admin/` : le back-office, application Vue à part (entrée `admin.html`, routeur en `#/…`, client `admin/api.js`,
+  jamais pré-rendu ni indexé) ; `erreurs.js` : erreurs d'API avec leur code d'incident (bandeau `BandeauErreur.vue`) ;
+  `rapportErreurs.js` : remontée des erreurs du navigateur vers `/api/logs/client` (5 par session au plus).
 
 **Référencement** : au build, chaque route est pré-rendue en HTML complet (`dist/index.html`, `dist/gmq.html`…) avec
 son `<title>` et sa meta description (`useHead` dans chaque page), puis l'application Vue reprend la page dans le
@@ -89,7 +92,8 @@ porte en plus l'en-tête `X-Robots-Tag: noindex`.
 
 **Mise en ligne** :
 1. Caddy : remplacer les blocs GMQ du Caddyfile de `~/proxy` par ceux de `deploy/Caddyfile.exemple` (le domaine,
-   et `landing.mon-domaine.fr` redirigé en 301 vers le domaine pour garder les anciens liens), puis recharger Caddy.
+   et `landing.mon-domaine.fr` redirigé en 301 vers le domaine pour garder les anciens liens, `backof.mon-domaine.fr`
+   pour le back-office, avec une restriction par adresse IP à décommenter si besoin), puis recharger Caddy.
 2. Reconstruire le frontend : `docker compose up -d --build`.
 3. Vérifier depuis l'extérieur : `curl -I https://mon-domaine.fr/gmq` doit répondre `200`, et
    `curl -I https://landing.mon-domaine.fr/gmq` une redirection `301` vers `https://mon-domaine.fr/gmq`.
@@ -127,6 +131,10 @@ npm run dev      # http://localhost:5173 (site public et application, sans pré-
 npm run build    # vite-ssg : pré-rend chaque route dans dist/
 npm run preview  # sert dist/ sur http://localhost:4173, comme nginx en production
 ```
+
+Back-office en développement : http://localhost:5173/admin.html (en production : `backof.<domaine>`, même image
+frontend ; nginx sert `admin.html` pour tout nom d'hôte commençant par `backof.` et répond 404 à `/admin.html` sur
+le domaine principal).
 
 `npm run dev` et `npm run preview` proxifient `/api` vers le backend, par défaut `http://localhost:3000`.
 Pour viser un autre backend : `API_PROXY_TARGET=http://localhost:3102 npm run dev`.
