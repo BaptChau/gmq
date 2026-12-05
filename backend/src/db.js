@@ -74,6 +74,12 @@ if (migrationMultiExploitant) {
 
 // Initialise le schéma au démarrage (bases neuves)
 db.exec(readFileSync(join(__dirname, '..', 'schema.sql'), 'utf-8'));
+// Sortie de l'élevage (archivage) : sortie_date NULL => broutard en cours
+export const MOTIFS_SORTIE = ['abattoir', 'vendu', 'mort'];
+ensureColumn('broutards', 'sortie_date', 'TEXT');
+ensureColumn('broutards', 'sortie_motif', "TEXT CHECK (sortie_motif IN ('abattoir', 'vendu', 'mort'))");
+ensureColumn('broutards', 'sortie_cause', 'TEXT');
+
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_pesees_broutard ON pesees(exploitant_id, broutard_numero, date);
   CREATE INDEX IF NOT EXISTS idx_broutards_mere ON broutards(mere_id);

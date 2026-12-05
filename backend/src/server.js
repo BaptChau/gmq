@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import db, { calculerGmq, RENDEMENT_DEFAUT, RENDEMENTS_AUTORISES, EMAIL_ANCIENNES_DONNEES } from './db.js';
+import db, { calculerGmq, RENDEMENT_DEFAUT, RENDEMENTS_AUTORISES, EMAIL_ANCIENNES_DONNEES, MOTIFS_SORTIE } from './db.js';
 import { authRequis, hacherMotDePasse, verifierMotDePasse, signerJeton } from './auth.js';
 
 const app = express();
@@ -92,8 +92,18 @@ function enrichirBroutard(b) {
     poids_carcasse: gmq.poids_carcasse,
     poids_vif_estime: gmq.poids_vif_estime,
     a_carcasse: gmq.a_carcasse,
+    sorti: b.sortie_date != null, // archivé (sorti de l'élevage)
   };
 }
+
+// Date ISO 'YYYY-MM-DD' réelle (refuse '2026-02-30')
+function dateValide(valeur) {
+  if (typeof valeur !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valeur)) return false;
+  const d = new Date(`${valeur}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === valeur;
+}
+
+const MESSAGE_ARCHIVE = 'Ce broutard est archivé : remettez-le dans les broutards en cours pour modifier ses pesées.';
 
 // Valide/normalise un rendement reçu : null accepté (=> défaut), sinon doit être autorisé.
 function normaliserRendement(valeur) {
@@ -163,8 +173,20 @@ app.delete('/api/meres/:id', (req, res) => {
 
 /* --------------------------- BROUTARDS --------------------------- */
 
+// ?statut=en_cours | sortis | tous (défaut : tous)
+const FILTRES_STATUT = {
+  en_cours: ' AND b.sortie_date IS NULL',
+  sortis: ' AND b.sortie_date IS NOT NULL',
+  tous: '',
+};
+
 app.get('/api/broutards', (req, res) => {
-  const broutards = db.prepare(`${SELECT_BROUTARD} ORDER BY b.numero`).all(req.exploitant.id);
+  const statut = req.query.statut || 'tous';
+  if (!Object.hasOwn(FILTRES_STATUT, statut))
+    return res.status(400).json({ error: 'statut invalide (attendu : en_cours, sortis ou tous)' });
+  const broutards = db
+    .prepare(`${SELECT_BROUTARD}${FILTRES_STATUT[statut]} ORDER BY b.numero`)
+    .all(req.exploitant.id);
   res.json(broutards.map(enrichirBroutard));
 });
 
@@ -220,6 +242,64 @@ app.delete('/api/broutards/:numero', (req, res) => {
   res.status(204).end();
 });
 
+/* ------------------- SORTIE DE L'ÉLEVAGE (ARCHIVAGE) ------------------- */
+
+// Archive un broutard : motif (abattoir, vendu, mort), date de sortie et, en option,
+// le poids du jour de sortie (carcasse pour l'abattoir, poids de vente sur pied pour
+// une vente), enregistré comme dernière pesée. Renvoie pesee_ajoutee_id pour pouvoir
+// annuler l'archivage proprement.
+app.post('/api/broutards/:numero/sortie', (req, res) => {
+  const exploitantId = req.exploitant.id;
+  const { numero } = req.params;
+  const b = getBroutard(exploitantId, numero);
+  if (!b) return res.status(404).json({ error: 'Broutard introuvable' });
+  if (b.sortie_date) return res.status(409).json({ error: 'Ce broutard est déjà archivé' });
+
+  const { motif, date } = req.body;
+  if (!MOTIFS_SORTIE.includes(motif))
+    return res.status(400).json({ error: 'Motif de sortie invalide (attendu : abattoir, vendu ou mort)' });
+  if (!dateValide(date)) return res.status(400).json({ error: 'Date de sortie invalide' });
+  if (date < b.debut_engraissement)
+    return res.status(400).json({ error: "La date de sortie ne peut pas être avant le début d'engraissement" });
+
+  const typePesee = { abattoir: 'carcasse', vendu: 'vif', mort: null }[motif];
+  let poids = null;
+  if (typePesee && req.body.poids != null && req.body.poids !== '') {
+    poids = Number(req.body.poids);
+    if (!(poids > 0)) return res.status(400).json({ error: 'Poids invalide' });
+    if (typePesee === 'carcasse' && calculerGmq(exploitantId, numero).a_carcasse)
+      return res.status(409).json({ error: 'Un poids de carcasse est déjà enregistré pour ce broutard' });
+  }
+  const cause = motif === 'mort' ? String(req.body.cause || '').trim() || null : null;
+
+  let peseeAjoutee = null;
+  db.transaction(() => {
+    if (poids != null) {
+      peseeAjoutee = Number(
+        db
+          .prepare('INSERT INTO pesees (exploitant_id, broutard_numero, date, poids, type) VALUES (?, ?, ?, ?, ?)')
+          .run(exploitantId, numero, date, poids, typePesee).lastInsertRowid
+      );
+    }
+    db.prepare(
+      'UPDATE broutards SET sortie_date = ?, sortie_motif = ?, sortie_cause = ? WHERE exploitant_id = ? AND numero = ?'
+    ).run(date, motif, cause, exploitantId, numero);
+  })();
+
+  res.json({ ...enrichirBroutard(getBroutard(exploitantId, numero)), pesee_ajoutee_id: peseeAjoutee });
+});
+
+// Restaure un broutard archivé : il revient dans les broutards en cours, pesées intactes.
+app.delete('/api/broutards/:numero/sortie', (req, res) => {
+  const b = getBroutard(req.exploitant.id, req.params.numero);
+  if (!b) return res.status(404).json({ error: 'Broutard introuvable' });
+  if (!b.sortie_date) return res.status(409).json({ error: "Ce broutard n'est pas archivé" });
+  db.prepare(
+    'UPDATE broutards SET sortie_date = NULL, sortie_motif = NULL, sortie_cause = NULL WHERE exploitant_id = ? AND numero = ?'
+  ).run(req.exploitant.id, req.params.numero);
+  res.json(enrichirBroutard(getBroutard(req.exploitant.id, req.params.numero)));
+});
+
 /* ---------------------------- PESÉES ----------------------------- */
 
 app.get('/api/broutards/:numero/pesees', (req, res) => {
@@ -237,6 +317,15 @@ app.post('/api/broutards/:numero/pesees', (req, res) => {
   const typePesee = type || 'vif';
   if (!['vif', 'carcasse'].includes(typePesee))
     return res.status(400).json({ error: "type invalide (attendu 'vif' ou 'carcasse')" });
+  // Un broutard archivé est en lecture seule, sauf pour ajouter le poids de carcasse
+  // d'une sortie d'abattoir (le ticket arrive souvent après le départ).
+  if (broutard.sortie_date) {
+    const carcasseManquante =
+      broutard.sortie_motif === 'abattoir' &&
+      typePesee === 'carcasse' &&
+      !calculerGmq(req.exploitant.id, req.params.numero).a_carcasse;
+    if (!carcasseManquante) return res.status(409).json({ error: MESSAGE_ARCHIVE });
+  }
   const info = db
     .prepare('INSERT INTO pesees (exploitant_id, broutard_numero, date, poids, type) VALUES (?, ?, ?, ?, ?)')
     .run(req.exploitant.id, req.params.numero, date, poids, typePesee);
@@ -244,6 +333,15 @@ app.post('/api/broutards/:numero/pesees', (req, res) => {
 });
 
 app.delete('/api/pesees/:id', (req, res) => {
+  const pesee = db
+    .prepare(
+      `SELECT b.sortie_date FROM pesees p
+       JOIN broutards b ON b.exploitant_id = p.exploitant_id AND b.numero = p.broutard_numero
+       WHERE p.id = ? AND p.exploitant_id = ?`
+    )
+    .get(req.params.id, req.exploitant.id);
+  if (!pesee) return res.status(404).json({ error: 'Pesée introuvable' });
+  if (pesee.sortie_date) return res.status(409).json({ error: MESSAGE_ARCHIVE });
   const info = db.prepare('DELETE FROM pesees WHERE id = ? AND exploitant_id = ?').run(req.params.id, req.exploitant.id);
   if (info.changes === 0) return res.status(404).json({ error: 'Pesée introuvable' });
   res.status(204).end();

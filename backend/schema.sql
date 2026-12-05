@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS broutards (
   mere_id              INTEGER,                    -- FK vers meres
   debut_engraissement  TEXT NOT NULL,              -- date ISO 'YYYY-MM-DD'
   rendement            REAL,                       -- rendement carcasse (%) propre à l'animal ; NULL => défaut global
+  sortie_date          TEXT,                       -- date ISO de sortie de l'élevage ; NULL => broutard en cours
+  sortie_motif         TEXT                        -- 'abattoir', 'vendu' (sur pied) ou 'mort'
+                         CHECK (sortie_motif IN ('abattoir', 'vendu', 'mort')),
+  sortie_cause         TEXT,                       -- cause de la mort (facultatif)
   cree_le              TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (exploitant_id, numero),
   FOREIGN KEY (exploitant_id) REFERENCES exploitants(id) ON DELETE CASCADE,
