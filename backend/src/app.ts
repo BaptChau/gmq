@@ -1,5 +1,5 @@
 import express from 'express';
-import type { Express, Request } from 'express';
+import type { ErrorRequestHandler, Express, Request } from 'express';
 import cors from 'cors';
 import db, { calculerGmq, RENDEMENT_DEFAUT, RENDEMENTS_AUTORISES, EMAIL_ANCIENNES_DONNEES, MOTIFS_SORTIE } from './db.js';
 import { authRequis, exploitantConnecte, hacherMotDePasse, verifierMotDePasse, signerJeton } from './auth.js';
@@ -154,9 +154,31 @@ function normaliserRendement(valeur: unknown): { ok: true; value: number | null 
   return { ok: true, value: n };
 }
 
+const MESSAGE_ARCHIVE_MODIFICATION =
+  'Ce broutard est archivé : remettez-le dans les broutards en cours pour le modifier.';
+
+// Chaîne non vide une fois les espaces retirés (numéros de boucle).
+function texteNonVide(valeur: unknown): valeur is string {
+  return typeof valeur === 'string' && valeur.trim() !== '';
+}
+
+// Valide/normalise une mère reçue : absente, null ou '' => aucune mère ;
+// sinon identifiant entier positif (nombre ou chaîne numérique, comme un <select>).
+function normaliserMereId(valeur: unknown): { ok: true; value: number | null } | { ok: false } {
+  if (valeur == null || valeur === '') return { ok: true, value: null };
+  const n = typeof valeur === 'number' ? valeur : typeof valeur === 'string' && /^\d+$/.test(valeur) ? Number(valeur) : NaN;
+  if (!Number.isSafeInteger(n) || n <= 0) return { ok: false };
+  return { ok: true, value: n };
+}
+
+// Poids en kg : nombre fini strictement positif (chaîne numérique acceptée). null si invalide.
+function normaliserPoids(valeur: unknown): number | null {
+  const n = typeof valeur === 'number' ? valeur : typeof valeur === 'string' && valeur.trim() !== '' ? Number(valeur) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 // Vérifie qu'une mère (si fournie) appartient bien à l'exploitant.
-// La valeur reçue est liée telle quelle (comme pour numero/date) : SQLite fait la conversion.
-function mereAutorisee(mereId: unknown, exploitantId: number): boolean {
+function mereAutorisee(mereId: number | null, exploitantId: number): boolean {
   if (!mereId) return true;
   return Boolean(db.prepare('SELECT 1 FROM meres WHERE id = ? AND exploitant_id = ?').get(mereId, exploitantId));
 }
@@ -186,9 +208,18 @@ app.get('/api/meres', (req, res) => {
   res.json(meres);
 });
 
+// Valide le corps d'une mère : numéro non vide, nom absent/null ou texte.
+function erreurMere(numero: unknown, nom: unknown): string | null {
+  if (!numero || (typeof numero === 'string' && numero.trim() === '')) return 'Le numéro de la mère est requis';
+  if (!texteNonVide(numero)) return 'Numéro de mère invalide';
+  if (nom != null && typeof nom !== 'string') return 'Nom de mère invalide';
+  return null;
+}
+
 app.post('/api/meres', (req, res) => {
   const { numero, nom } = corps<CorpsMere>(req);
-  if (!numero) return res.status(400).json({ error: 'Le numéro de la mère est requis' });
+  const erreur = erreurMere(numero, nom);
+  if (erreur) return res.status(400).json({ error: erreur });
   try {
     const info = db
       .prepare('INSERT INTO meres (exploitant_id, numero, nom) VALUES (?, ?, ?)')
@@ -196,13 +227,14 @@ app.post('/api/meres', (req, res) => {
     res.status(201).json(db.prepare<[number | bigint], Mere>('SELECT * FROM meres WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
     if (estErreurUnique(e)) return res.status(409).json({ error: 'Ce numéro de mère existe déjà' });
-    res.status(500).json({ error: String(e) });
+    throw e; // erreur inattendue : gestionnaire d'erreurs final (500 JSON)
   }
 });
 
 app.put('/api/meres/:id', (req, res) => {
   const { numero, nom } = corps<CorpsMere>(req);
-  if (!numero) return res.status(400).json({ error: 'Le numéro de la mère est requis' });
+  const erreur = erreurMere(numero, nom);
+  if (erreur) return res.status(400).json({ error: erreur });
   try {
     const info = db
       .prepare('UPDATE meres SET numero = ?, nom = ? WHERE id = ? AND exploitant_id = ?')
@@ -210,7 +242,7 @@ app.put('/api/meres/:id', (req, res) => {
     if (info.changes === 0) return res.status(404).json({ error: 'Mère introuvable' });
   } catch (e) {
     if (estErreurUnique(e)) return res.status(409).json({ error: 'Ce numéro de mère existe déjà' });
-    return res.status(500).json({ error: String(e) });
+    throw e; // erreur inattendue : gestionnaire d'erreurs final (500 JSON)
   }
   res.json(db.prepare<[string], Mere>('SELECT * FROM meres WHERE id = ?').get(req.params.id));
 });
@@ -256,34 +288,43 @@ app.post('/api/broutards', (req, res) => {
   const { numero, mere_id, debut_engraissement, rendement } = corps<CorpsBroutard>(req);
   if (!numero || !debut_engraissement)
     return res.status(400).json({ error: 'numero et debut_engraissement sont requis' });
+  if (!texteNonVide(numero)) return res.status(400).json({ error: 'Numéro de broutard invalide' });
+  if (!dateValide(debut_engraissement))
+    return res.status(400).json({ error: "Date de début d'engraissement invalide" });
   const rd = normaliserRendement(rendement);
   if (!rd.ok)
     return res.status(400).json({ error: `Rendement invalide (autorisés : ${RENDEMENTS_AUTORISES.join(', ')} %)` });
-  if (!mereAutorisee(mere_id, exploitantId)) return res.status(400).json({ error: 'Mère introuvable' });
+  const mere = normaliserMereId(mere_id);
+  if (!mere.ok) return res.status(400).json({ error: 'Mère invalide' });
+  if (!mereAutorisee(mere.value, exploitantId)) return res.status(400).json({ error: 'Mère introuvable' });
   try {
     db.prepare(
       'INSERT INTO broutards (exploitant_id, numero, mere_id, debut_engraissement, rendement) VALUES (?, ?, ?, ?, ?)'
-    ).run(exploitantId, numero, mere_id || null, debut_engraissement, rd.value);
+    ).run(exploitantId, numero, mere.value, debut_engraissement, rd.value);
     res.status(201).json(enrichirBroutard(getBroutard(exploitantId, numero)!));
   } catch (e) {
     if (estErreurUnique(e)) return res.status(409).json({ error: 'Ce numéro de broutard existe déjà' });
-    res.status(500).json({ error: String(e) });
+    throw e; // erreur inattendue : gestionnaire d'erreurs final (500 JSON)
   }
 });
 
 app.put('/api/broutards/:numero', (req, res) => {
   const exploitantId = exploitantConnecte(req).id;
   const { mere_id, debut_engraissement, rendement } = corps<CorpsBroutard>(req);
+  if (!dateValide(debut_engraissement))
+    return res.status(400).json({ error: "Date de début d'engraissement invalide" });
   const rd = normaliserRendement(rendement);
   if (!rd.ok)
     return res.status(400).json({ error: `Rendement invalide (autorisés : ${RENDEMENTS_AUTORISES.join(', ')} %)` });
-  if (!mereAutorisee(mere_id, exploitantId)) return res.status(400).json({ error: 'Mère introuvable' });
-  const info = db
-    .prepare(
-      'UPDATE broutards SET mere_id = ?, debut_engraissement = ?, rendement = ? WHERE exploitant_id = ? AND numero = ?'
-    )
-    .run(mere_id || null, debut_engraissement, rd.value, exploitantId, req.params.numero);
-  if (info.changes === 0) return res.status(404).json({ error: 'Broutard introuvable' });
+  const mere = normaliserMereId(mere_id);
+  if (!mere.ok) return res.status(400).json({ error: 'Mère invalide' });
+  if (!mereAutorisee(mere.value, exploitantId)) return res.status(400).json({ error: 'Mère introuvable' });
+  const b = getBroutard(exploitantId, req.params.numero);
+  if (!b) return res.status(404).json({ error: 'Broutard introuvable' });
+  if (b.sortie_date) return res.status(409).json({ error: MESSAGE_ARCHIVE_MODIFICATION });
+  db.prepare(
+    'UPDATE broutards SET mere_id = ?, debut_engraissement = ?, rendement = ? WHERE exploitant_id = ? AND numero = ?'
+  ).run(mere.value, debut_engraissement, rd.value, exploitantId, req.params.numero);
   res.json(enrichirBroutard(getBroutard(exploitantId, req.params.numero)!));
 });
 
@@ -377,6 +418,9 @@ app.post('/api/broutards/:numero/pesees', (req, res) => {
   const broutard = getBroutard(exploitantId, req.params.numero);
   if (!broutard) return res.status(404).json({ error: 'Broutard introuvable' });
   if (!date || poids == null) return res.status(400).json({ error: 'date et poids sont requis' });
+  if (!dateValide(date)) return res.status(400).json({ error: 'Date de pesée invalide' });
+  const poidsKg = normaliserPoids(poids);
+  if (poidsKg == null) return res.status(400).json({ error: 'Poids invalide' });
   const typePesee = type || 'vif';
   if (!estTypePesee(typePesee)) return res.status(400).json({ error: "type invalide (attendu 'vif' ou 'carcasse')" });
   // Un broutard archivé est en lecture seule, sauf pour ajouter le poids de carcasse
@@ -390,7 +434,7 @@ app.post('/api/broutards/:numero/pesees', (req, res) => {
   }
   const info = db
     .prepare('INSERT INTO pesees (exploitant_id, broutard_numero, date, poids, type) VALUES (?, ?, ?, ?, ?)')
-    .run(exploitantId, req.params.numero, date, poids, typePesee);
+    .run(exploitantId, req.params.numero, date, poidsKg, typePesee);
   res.status(201).json(db.prepare<[number | bigint], Pesee>('SELECT * FROM pesees WHERE id = ?').get(info.lastInsertRowid));
 });
 
@@ -409,5 +453,33 @@ app.delete('/api/pesees/:id', (req, res) => {
   if (info.changes === 0) return res.status(404).json({ error: 'Pesée introuvable' });
   res.status(204).end();
 });
+
+/* ---------------------- GESTION DES ERREURS ---------------------- */
+
+// Erreurs levées par express.json() (body-parser) : `type` et `status` 4xx.
+function erreurCorps(err: unknown): { status: number; type?: unknown } | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const { status, type } = err as { status?: unknown; type?: unknown };
+  return typeof status === 'number' && status >= 400 && status < 500 ? { status, type } : null;
+}
+
+// Gestionnaire final : toujours une réponse JSON, jamais de page HTML ni de pile d'appel.
+const gestionnaireErreurs: ErrorRequestHandler = (err: unknown, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const corpsInvalide = erreurCorps(err);
+  if (corpsInvalide) {
+    const error =
+      corpsInvalide.type === 'entity.parse.failed'
+        ? 'Corps de requête JSON invalide'
+        : corpsInvalide.type === 'entity.too.large'
+          ? 'Corps de requête trop volumineux'
+          : 'Requête invalide';
+    res.status(corpsInvalide.status).json({ error });
+    return;
+  }
+  console.error(err);
+  res.status(500).json({ error: 'Erreur interne du serveur' });
+};
+app.use(gestionnaireErreurs);
 
 export default app;
