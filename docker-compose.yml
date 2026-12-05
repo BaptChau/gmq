@@ -22,6 +22,23 @@ services:
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       # Email du compte qui récupère les données créées avant les comptes
       ANCIENNES_DONNEES_EMAIL: ${ANCIENNES_DONNEES_EMAIL:-}
+      # Nouveaux comptes à valider par un admin du back-office (false = actifs d'emblée)
+      VALIDATION_INSCRIPTIONS: ${VALIDATION_INSCRIPTIONS:-true}
+      # Base de logs séparée (défaut : à côté de la base principale)
+      LOGS_DB_PATH: ${LOGS_DB_PATH:-/data/logs.db}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Adresse publique de l'app (liens des emails : nouveau mot de passe…)
+      APP_URL: ${APP_URL:-}
+      # Envoi des emails (sans SMTP_URL : rien n'est envoyé, seul le destinataire est journalisé)
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      # Sessions du back-office
+      ADMIN_JWT_EXPIRES_IN: ${ADMIN_JWT_EXPIRES_IN:-8h}
+      # Proxys de confiance pour l'IP du client (syntaxe Express « trust proxy »)
+      TRUST_PROXY: ${TRUST_PROXY:-loopback, linklocal, uniquelocal}
+      # Sauvegardes (npm run sauvegarde) : dossier et ping de surveillance facultatif
+      BACKUP_DIR: ${BACKUP_DIR:-/data/sauvegardes}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
     volumes:
       - gmq-data:/data
     # Le backend n'est pas exposé directement : seul nginx y accède

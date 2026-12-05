@@ -19,7 +19,7 @@ describe('santé et configuration', () => {
   it('GET /health répond ok', async () => {
     const r = await requete('GET', '/health');
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ status: 'ok' });
+    expect(r.body).toMatchObject({ status: 'ok' });
   });
 
   it('GET /api/config est public et donne le rendement par défaut et le sélecteur', async () => {
@@ -38,7 +38,7 @@ describe('inscription', () => {
     expect(r.status).toBe(201);
     expect(typeof r.body.token).toBe('string');
     expect(r.body.token.split('.')).toHaveLength(3);
-    expect(r.body.exploitant).toEqual({ id: expect.any(Number), email: email.toLowerCase(), nom: 'GAEC des Prés' });
+    expect(r.body.exploitant).toMatchObject({ id: expect.any(Number), email: email.toLowerCase(), nom: 'GAEC des Prés' });
     expect(r.body.exploitant).not.toHaveProperty('mot_de_passe');
   });
 
@@ -123,7 +123,7 @@ describe('/api/auth/me et jetons', () => {
     const api = await nouveauCompte('Ferme du Me');
     const r = await api.get('/api/auth/me');
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ id: api.compte.id, email: api.email, nom: 'Ferme du Me' });
+    expect(r.body).toMatchObject({ id: api.compte.id, email: api.email, nom: 'Ferme du Me' });
   });
 
   it('le jeton de connexion vaut celui de l’inscription', async () => {

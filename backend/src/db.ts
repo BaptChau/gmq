@@ -90,10 +90,64 @@ ensureColumn('broutards', 'sortie_date', 'TEXT');
 ensureColumn('broutards', 'sortie_motif', "TEXT CHECK (sortie_motif IN ('abattoir', 'vendu', 'mort'))");
 ensureColumn('broutards', 'sortie_cause', 'TEXT');
 
+// Gestion des comptes (back-office) : les comptes déjà existants restent actifs.
+ensureColumn('exploitants', 'statut', "TEXT NOT NULL DEFAULT 'actif' CHECK (statut IN ('en_attente', 'actif', 'gele'))");
+ensureColumn('exploitants', 'statut_motif', 'TEXT');
+ensureColumn('exploitants', 'statut_maj_le', 'TEXT');
+ensureColumn('exploitants', 'jeton_version', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('exploitants', 'derniere_connexion', 'TEXT');
+ensureColumn('exploitants', 'derniere_connexion_appareil', 'TEXT');
+// Date de saisie des pesées (NULL pour les pesées antérieures)
+ensureColumn('pesees', 'cree_le', 'TEXT');
+
+// Admins : ancien format email + mot de passe => identifiant + TOTP. Les admins existants
+// gardent leur id (journal intact), leur email devient leur identifiant, et doivent être
+// réenrôlés (npm run admin) pour obtenir un secret TOTP.
+if (colonneExiste('admins', 'email')) {
+  db.pragma('foreign_keys = OFF');
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE admins_new (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        identifiant       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        nom               TEXT,
+        totp_secret       TEXT,
+        totp_dernier_pas  INTEGER NOT NULL DEFAULT -1,
+        jeton_version     INTEGER NOT NULL DEFAULT 0,
+        cree_le           TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO admins_new (id, identifiant, nom, jeton_version, cree_le)
+        SELECT id, LOWER(email), nom, jeton_version + 1, cree_le FROM admins;
+      DROP TABLE admins;
+      ALTER TABLE admins_new RENAME TO admins;
+    `);
+  })();
+  db.pragma('foreign_keys = ON');
+}
+ensureColumn('admins', 'totp_secret_attente', 'TEXT');
+ensureColumn('admins', 'activation_hash', 'TEXT');
+ensureColumn('admins', 'activation_expire', 'TEXT');
+// Accès offert (sans fin) à un exploitant
+ensureColumn('abonnements', 'offert', 'INTEGER NOT NULL DEFAULT 0');
+
+// Formules par défaut (à compléter depuis le back-office avant l'activation)
+db.exec(`
+  INSERT OR IGNORE INTO formules (code, libelle, prix_annuel_centimes, limite, proposee, ordre) VALUES
+    ('gratuit', 'Gratuit', 0, NULL, 1, 1),
+    ('standard', 'Standard', NULL, NULL, 0, 2),
+    ('pro', 'Pro', NULL, NULL, 0, 3);
+`);
+
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_pesees_broutard ON pesees(exploitant_id, broutard_numero, date);
   CREATE INDEX IF NOT EXISTS idx_broutards_mere ON broutards(mere_id);
+  CREATE INDEX IF NOT EXISTS idx_admin_journal_exploitant ON admin_journal(exploitant_id);
+  CREATE INDEX IF NOT EXISTS idx_admin_journal_date ON admin_journal(cree_le);
+  CREATE INDEX IF NOT EXISTS idx_exploitants_statut ON exploitants(statut);
 `);
+
+/** Chemin de la base principale (sauvegarde, emplacement par défaut de logs.db). */
+export const CHEMIN_BASE = DB_PATH;
 
 /**
  * Rendement carcasse (%) applicable à un broutard : le sien s'il est défini,
