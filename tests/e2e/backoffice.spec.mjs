@@ -35,6 +35,23 @@ async function connexionAdminUI(page, testInfo) {
 }
 
 test.describe('back-office', () => {
+  test('écran de connexion : noindex, bascule « Première connexion ? », sans débordement', async ({ page, request }, testInfo) => {
+    const html = await (await request.get(ADMIN_PAGE)).text();
+    expect(html).toMatch(/<meta[^>]+name="robots"[^>]+noindex/i);
+    await page.goto(ADMIN_PAGE);
+    await expect(page.getByRole('heading', { level: 1, name: 'Connexion' })).toBeVisible();
+    await expect(page.getByLabel('Identifiant')).toBeVisible();
+    await expect(page.getByLabel("Code de l'application d'authentification")).toBeVisible();
+    if (estTelephone(testInfo)) await verifierPasDeDebordement(page, 'connexion back-office');
+    await action(page, 'Première connexion ?').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Première connexion' })).toBeVisible();
+    await expect(page.getByLabel("Code d'activation")).toBeVisible();
+    await expect(page.getByLabel("Code de l'application d'authentification")).toHaveCount(0);
+    // Sans session, les pages internes renvoient vers la connexion
+    await page.goto(`${ADMIN_PAGE}#/logs`);
+    await expect(page.getByLabel('Identifiant')).toBeVisible();
+  });
+
   test('connexion avec TOTP : première connexion, déconnexion, reconnexion avec un nouveau code', async ({ page }, testInfo) => {
     const identifiant = `ui-${testInfo.project.name.slice(0, 3)}-${Date.now().toString(36).slice(-5)}`;
     const { secret, pas } = await premiereConnexion(page, identifiant);
