@@ -139,6 +139,10 @@ td.actions { text-align: right; }
 .bandeau.succes { background: var(--good-soft); color: var(--good); }
 .bandeau.info { background: var(--surface-alt); color: var(--text); font-weight: 400; }
 .bandeau.info strong { display: block; }
+.bandeau .lien-formules {
+  display: flex; width: fit-content; align-items: center; min-height: 44px;
+  color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
+}
 
 /* Erreur de l'API avec son code d'incident (components/BandeauErreur.vue) */
 .incident {
