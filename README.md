@@ -2,7 +2,7 @@
 
 Application de suivi d'engraissement de broutards avec calcul automatique du **GMQ** (Gain Moyen Quotidien).
 
-- **Backend** : Node.js + Express + better-sqlite3 (base SQLite)
+- **Backend** : Node.js + TypeScript + Express + better-sqlite3 (base SQLite)
 - **Frontend** : Vue 3 + Vite
 
 ## Modèle de données
@@ -74,12 +74,23 @@ En dev : http://landing.localhost:5173 (le serveur Vite reproduit le même routa
 ## Démarrage
 
 ### 1. Backend
+Le backend est écrit en **TypeScript** (`src/*.ts`, compilé dans `dist/`).
 ```bash
 cd backend
 npm install
-npm run seed     # (optionnel) données de démonstration — compte demo@gmq.fr / demo123
-npm run dev      # http://localhost:3000
+npm run seed:dev # (optionnel) données de démonstration — compte demo@gmq.fr / demo123
+npm run dev      # http://localhost:3000 (tsx, rechargement automatique)
 ```
+
+Autres scripts :
+| Script | Rôle |
+|---|---|
+| `npm run typecheck` | Vérifie les types (`tsc --noEmit`) |
+| `npm run build` | Compile `src/` vers `dist/` |
+| `npm start` | Lance la version compilée (`node dist/server.js`) |
+| `npm run seed` | Données de démonstration avec la version compilée (après `build`) |
+
+En production (hors Docker) : `npm ci && npm run build && npm start`, avec `JWT_SECRET` (et `DB_PATH`, `PORT`…) définis.
 
 ### 2. Frontend
 ```bash
