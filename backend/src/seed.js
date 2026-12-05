@@ -34,4 +34,22 @@ insPesee.run(exp, 'FR3001', '2026-06-15', 270, 'carcasse'); // carcasse -> ~466 
 insPesee.run(exp, 'FR3002', '2026-03-15', 300, 'vif');
 insPesee.run(exp, 'FR3002', '2026-05-15', 390, 'vif');
 
+// Broutards sortis de l'élevage (archivés), pour le bilan des sortis
+const insSorti = db.prepare(
+  `INSERT INTO broutards (exploitant_id, numero, mere_id, debut_engraissement, sortie_date, sortie_motif, sortie_cause)
+   VALUES (?, ?, ?, ?, ?, ?, ?)`
+);
+insSorti.run(exp, 'FR2950', mere1, '2026-01-20', '2026-11-12', 'abattoir', null);
+insPesee.run(exp, 'FR2950', '2026-01-20', 230, 'vif');
+insPesee.run(exp, 'FR2950', '2026-07-20', 440, 'vif');
+insPesee.run(exp, 'FR2950', '2026-11-12', 340, 'carcasse');
+
+insSorti.run(exp, 'FR2951', mere2, '2026-03-10', '2026-10-03', 'vendu', null);
+insPesee.run(exp, 'FR2951', '2026-03-10', 240, 'vif');
+insPesee.run(exp, 'FR2951', '2026-10-03', 410, 'vif'); // poids à la vente
+
+insSorti.run(exp, 'FR2948', mere2, '2026-04-01', '2026-06-18', 'mort', 'Pneumonie');
+insPesee.run(exp, 'FR2948', '2026-04-01', 235, 'vif');
+insPesee.run(exp, 'FR2948', '2026-05-15', 262, 'vif');
+
 console.log('Base de démonstration remplie (compte demo@gmq.fr / demo123).');
