@@ -1,5 +1,6 @@
 // Construit le frontend (npm run build) et sert dist/ comme le ferait nginx :
-// fichier exact, puis <chemin>.html, puis <chemin>/index.html, sinon index.html (SPA).
+// fichier exact, puis <chemin>.html, puis <chemin>/index.html ; sinon dist/404.html
+// avec le code 404 s'il existe (site pré-rendu), à défaut index.html (SPA de master).
 // Les appels /api sont relayés vers le backend de test. Ainsi le proxy de Vite
 // (codé en dur sur localhost:3000 sur master, variable d'environnement ailleurs)
 // n'intervient pas, et les pages pré-rendues sont servies telles quelles.
@@ -30,7 +31,7 @@ const TYPES = {
 /** Le frontend a-t-il la nouvelle structure (routeur, landing en composants Vue) ? */
 export function aNouvelleStructure(dir = DOSSIER_FRONT) {
   const src = join(dir, 'src');
-  if (['router.js', 'router.ts', 'router/index.js', 'router/index.ts', 'routes.js', 'routes.ts'].some((f) => existsSync(join(src, f))))
+  if (['router', 'router.js', 'router.ts', 'routes.js', 'routes.ts'].some((f) => existsSync(join(src, f))))
     return true;
   try {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8'));
@@ -91,14 +92,16 @@ export async function servirFrontend({ dist, apiUrl, portDebut = 5201 }) {
     const trouve =
       fichier(dist, chemin) ||
       (sansSlash && fichier(dist, `${sansSlash}.html`)) ||
-      fichier(dist, join(chemin, 'index.html')) ||
-      (extname(chemin) && extname(chemin) !== '.html' ? null : fichier(dist, 'index.html'));
-    if (!trouve) {
+      fichier(dist, join(chemin, 'index.html'));
+    const page404 = fichier(dist, '404.html');
+    const repli = extname(chemin) && extname(chemin) !== '.html' ? null : page404 || fichier(dist, 'index.html');
+    const servi = trouve || repli;
+    if (!servi) {
       res.writeHead(404, { 'Content-Type': 'text/plain' }).end('404');
       return;
     }
-    res.writeHead(200, { 'Content-Type': TYPES[extname(trouve)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-    res.end(req.method === 'HEAD' ? undefined : readFileSync(trouve));
+    res.writeHead(trouve || !page404 ? 200 : 404, { 'Content-Type': TYPES[extname(servi)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    res.end(req.method === 'HEAD' ? undefined : readFileSync(servi));
   });
   const port = await trouverPort(portDebut);
   await new Promise((ok, ko) => serveur.once('error', ko).listen(port, '127.0.0.1', ok));

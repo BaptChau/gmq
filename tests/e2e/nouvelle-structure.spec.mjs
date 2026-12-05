@@ -86,6 +86,29 @@ test.describe('@nouvelle-structure landing et routage', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Mes broutards' })).toBeVisible();
   });
 
+  test('visiteur connecté : /connexion et /inscription renvoient vers /mes-broutards', async ({ page }) => {
+    await seConnecter(page);
+    for (const chemin of ['/connexion', '/inscription']) {
+      await page.goto(chemin);
+      await expect(page, chemin).toHaveURL(/\/mes-broutards$/);
+    }
+  });
+
+  test('ancien lien /?inscription → création de compte', async ({ page }) => {
+    await page.goto('/?inscription');
+    await expect(page.getByRole('heading', { name: 'Créer un compte' })).toBeVisible();
+  });
+
+  test('adresse inconnue : page 404 pré-rendue, avec le code 404', async ({ request, page }) => {
+    const r = await request.get('/cette-page-nexiste-pas');
+    expect(r.status()).toBe(404);
+    expect(r.headers()['content-type']).toContain('text/html');
+    expect(await r.text()).toMatch(/<h1[\s>]/i);
+    await page.goto('/cette-page-nexiste-pas');
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Mes broutards' })).toHaveCount(0);
+  });
+
   test('/inscription ouvre directement la création de compte', async ({ page }) => {
     await page.goto('/inscription');
     await expect(page.getByRole('heading', { name: 'Créer un compte' })).toBeVisible();
