@@ -8,7 +8,8 @@
     "test": "npm run test:api && npm run test:e2e",
     "test:api": "vitest run",
     "test:e2e": "playwright test",
-    "test:e2e:master": "playwright test --grep-invert @nouvelle-structure"
+    "test:e2e:master": "playwright test --grep-invert @nouvelle-structure",
+    "test:backoffice": "vitest run api/backoffice && playwright test e2e/backoffice.spec.mjs"
   },
   "engines": {
     "node": ">=20"
