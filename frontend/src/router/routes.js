@@ -34,6 +34,9 @@ export const routes = [
         props: { mode: 'register' },
         meta: { invite: true },
       },
+      // Mot de passe oublié : demande du lien, puis page ouverte depuis l'email (?jeton=…)
+      { path: 'mot-de-passe-oublie', name: 'mot-de-passe-oublie', component: () => import('../pages/MotDePasseOublie.vue') },
+      { path: 'nouveau-mot-de-passe', name: 'nouveau-mot-de-passe', component: () => import('../pages/NouveauMotDePasse.vue') },
       // Adresse inconnue : pré-rendue en 404.html (servie par nginx avec le code 404)
       { path: ':chemin(.*)*', name: 'introuvable', component: () => import('../pages/Introuvable.vue') },
     ],
