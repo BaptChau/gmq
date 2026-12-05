@@ -46,7 +46,7 @@ test.describe('@nouvelle-structure landing et routage', () => {
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Mes broutards' })).toHaveCount(0);
-    await expect(page.locator('a[href="/inscription"]').first()).toBeVisible();
+    await expect(page.locator('a[href="/inscription"]:visible').first()).toBeVisible();
     for (const chemin of PAGES_PUBLIQUES) {
       await page.goto(chemin);
       await expect(page.getByRole('heading', { level: 1 }).first(), chemin).toBeVisible();
@@ -57,11 +57,11 @@ test.describe('@nouvelle-structure landing et routage', () => {
 
   test('les liens de la landing mènent à l’inscription et à la connexion', async ({ page }) => {
     await page.goto('/');
-    await page.locator('a[href="/inscription"]').first().click();
+    await page.locator('a[href="/inscription"]:visible').first().click();
     await expect(page).toHaveURL(/\/inscription$/);
     await expect(page.getByRole('heading', { name: 'Créer un compte' })).toBeVisible();
     await page.goto('/');
-    const lienConnexion = page.locator('a[href="/connexion"]').first();
+    const lienConnexion = page.locator('a[href="/connexion"]:visible').first();
     await expect(lienConnexion).toBeVisible();
     await lienConnexion.click();
     await expect(page).toHaveURL(/\/connexion$/);
