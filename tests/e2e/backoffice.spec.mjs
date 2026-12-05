@@ -67,9 +67,9 @@ test.describe('back-office', () => {
     await expect(page.getByText(e.email).first()).toBeVisible();
     if (estTelephone(testInfo)) await verifierPasDeDebordement(page, 'fiche du compte à valider');
     await action(page, 'Valider le compte').click();
-    // Confirmation éventuelle dans une fenêtre
-    const confirmer = page.getByRole('dialog').getByRole('button', { name: /Valider/ });
-    if (await confirmer.isVisible().catch(() => false)) await confirmer.click();
+    // Confirmation dans une fenêtre
+    await page.getByRole('dialog').getByRole('button', { name: 'Valider le compte' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
 
     await expect.poll(async () => (await connexionApi(e.email, e.mot_de_passe)).status).toBe(200);
     const mail = await attendreEmail(e.email, (m) => m.subject === 'Votre compte GMQ est prêt');
