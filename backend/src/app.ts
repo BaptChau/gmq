@@ -1,18 +1,21 @@
 import express from 'express';
 import type { ErrorRequestHandler, Express, Request } from 'express';
 import cors from 'cors';
-import db, { calculerGmq, RENDEMENT_DEFAUT, RENDEMENTS_AUTORISES, EMAIL_ANCIENNES_DONNEES, MOTIFS_SORTIE } from './db.js';
-import { authRequis, exploitantConnecte, hacherMotDePasse, verifierMotDePasse, signerJeton } from './auth.js';
+import db, { calculerGmq, RENDEMENT_DEFAUT, RENDEMENTS_AUTORISES, MOTIFS_SORTIE } from './db.js';
+import { authRequis, exploitantConnecte } from './auth.js';
+import { accesRequis } from './abonnements.js';
+import { contexteRequete, evenement } from './journalisation/requetes.js';
+import { logger } from './logger.js';
+import routesAuth from './routes/auth.js';
+import routesPubliques from './routes/public.js';
+import routesAdmin from './admin/index.js';
 import type {
   BroutardAvecMere,
   BroutardEnrichi,
-  CorpsAuth,
   CorpsBroutard,
   CorpsMere,
   CorpsPesee,
   CorpsSortie,
-  Exploitant,
-  ExploitantPublic,
   Mere,
   MotifSortie,
   Pesee,
@@ -21,14 +24,36 @@ import type {
 
 const app: Express = express();
 
+// Derrière nginx (et Caddy) : l'IP du client vient de X-Forwarded-For, posé par les
+// proxys du réseau privé. Configurable via TRUST_PROXY (syntaxe Express « trust proxy »).
+app.set('trust proxy', process.env.TRUST_PROXY ?? 'loopback, linklocal, uniquelocal');
+
+// Code d'incident (X-Request-Id + champ `code` des erreurs) et journal des requêtes
+app.use(contexteRequete);
+
 // CORS : en production on peut restreindre aux origines autorisées via CORS_ORIGIN
 // (liste séparée par des virgules). Sans variable, on autorise tout (utile en dev).
 const corsOrigin = process.env.CORS_ORIGIN;
-app.use(cors(corsOrigin ? { origin: corsOrigin.split(',').map((o) => o.trim()) } : {}));
+app.use(
+  cors({
+    ...(corsOrigin ? { origin: corsOrigin.split(',').map((o) => o.trim()) } : {}),
+    exposedHeaders: ['X-Request-Id'],
+  })
+);
+// Remontée des erreurs du navigateur : corps limité à 8 Ko
+app.use('/api/logs/client', express.json({ limit: '8kb' }));
 app.use(express.json());
 
-// Endpoint de santé pour le healthcheck Docker / orchestrateur
-app.get('/health', (req, res) => res.json({ status: 'ok' }));
+// Endpoint de santé pour le healthcheck Docker / orchestrateur : vérifie aussi la base
+app.get('/health', (req, res) => {
+  try {
+    db.prepare('SELECT 1').get();
+    res.json({ status: 'ok', db: 'ok' });
+  } catch (err) {
+    logger.error({ err }, 'Base de données indisponible');
+    res.status(503).json({ status: 'erreur', db: 'erreur' });
+  }
+});
 
 // Configuration exposée au frontend (valeurs du sélecteur de rendement)
 app.get('/api/config', (req, res) => {
@@ -44,72 +69,16 @@ function corps<T>(req: Request): Partial<T> {
   return (typeof body === 'object' && body !== null ? body : {}) as Partial<T>;
 }
 
-/* ------------------------- AUTHENTIFICATION ------------------------- */
+/* ------------------- COMPTES, ROUTES PUBLIQUES, BACK-OFFICE ------------------- */
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+app.use('/api/auth', routesAuth);
+app.use('/api', routesPubliques);
+// Back-office (exposé uniquement sur le sous-domaine backof.*, voir nginx.conf)
+app.use('/api/admin', routesAdmin);
 
-function exploitantPublic(e: ExploitantPublic): ExploitantPublic {
-  return { id: e.id, email: e.email, nom: e.nom };
-}
-
-const selectExploitantParId = db.prepare<[number | bigint], Exploitant>('SELECT * FROM exploitants WHERE id = ?');
-const selectExploitantParEmail = db.prepare<[string], Exploitant>('SELECT * FROM exploitants WHERE email = ?');
-
-app.post('/api/auth/register', (req, res) => {
-  const body = corps<CorpsAuth>(req);
-  const email = String(body.email || '').trim().toLowerCase();
-  const motDePasse = String(body.mot_de_passe || '');
-  const nom = String(body.nom || '').trim() || null;
-  if (!EMAIL_REGEX.test(email)) return res.status(400).json({ error: 'Adresse email invalide' });
-  if (motDePasse.length < 6)
-    return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères' });
-  if (db.prepare('SELECT 1 FROM exploitants WHERE email = ?').get(email))
-    return res.status(409).json({ error: 'Un compte existe déjà avec cet email' });
-
-  const hash = hacherMotDePasse(motDePasse);
-
-  // Données antérieures aux comptes : réclamées par l'email ANCIENNES_DONNEES_EMAIL
-  // s'il est défini, sinon par le premier compte créé.
-  const proprietaireAttendu = (process.env.ANCIENNES_DONNEES_EMAIL || '').trim().toLowerCase();
-  const provisoire = db
-    .prepare<[string], { id: number }>('SELECT id FROM exploitants WHERE email = ?')
-    .get(EMAIL_ANCIENNES_DONNEES);
-  let id: number | bigint;
-  if (provisoire && (!proprietaireAttendu || proprietaireAttendu === email)) {
-    db.prepare('UPDATE exploitants SET email = ?, mot_de_passe = ?, nom = ? WHERE id = ?').run(
-      email,
-      hash,
-      nom,
-      provisoire.id
-    );
-    id = provisoire.id;
-  } else {
-    id = db.prepare('INSERT INTO exploitants (email, mot_de_passe, nom) VALUES (?, ?, ?)').run(email, hash, nom)
-      .lastInsertRowid;
-  }
-
-  const exploitant = selectExploitantParId.get(id)!;
-  res.status(201).json({ token: signerJeton(exploitant), exploitant: exploitantPublic(exploitant) });
-});
-
-app.post('/api/auth/login', (req, res) => {
-  const body = corps<CorpsAuth>(req);
-  const email = String(body.email || '').trim().toLowerCase();
-  const motDePasse = String(body.mot_de_passe || '');
-  const exploitant = selectExploitantParEmail.get(email);
-  if (!exploitant || !exploitant.mot_de_passe || !verifierMotDePasse(motDePasse, exploitant.mot_de_passe))
-    return res.status(401).json({ error: 'Email ou mot de passe incorrect' });
-  res.json({ token: signerJeton(exploitant), exploitant: exploitantPublic(exploitant) });
-});
-
-app.get('/api/auth/me', authRequis, (req, res) => {
-  const exploitant = selectExploitantParId.get(exploitantConnecte(req).id);
-  if (!exploitant) return res.status(401).json({ error: 'Compte introuvable' });
-  res.json(exploitantPublic(exploitant));
-});
-
-// Toutes les routes métier ci-dessous exigent d'être connecté
-app.use(['/api/meres', '/api/broutards', '/api/pesees'], authRequis);
+// Toutes les routes métier ci-dessous exigent d'être connecté ; quand les abonnements
+// sont actifs, un compte sans abonnement valide passe en lecture seule (ou est bloqué).
+app.use(['/api/meres', '/api/broutards', '/api/pesees'], authRequis, accesRequis);
 
 // Petit helper pour attacher le GMQ + infos mère/carcasse à un broutard
 function enrichirBroutard(b: BroutardAvecMere): BroutardEnrichi {
@@ -196,8 +165,9 @@ function getBroutard(exploitantId: number, numero: unknown): BroutardAvecMere | 
   return db.prepare<[number, unknown], BroutardAvecMere>(`${SELECT_BROUTARD} AND b.numero = ?`).get(exploitantId, numero);
 }
 
-const SELECT_PESEES_BROUTARD =
-  'SELECT * FROM pesees WHERE exploitant_id = ? AND broutard_numero = ? ORDER BY date ASC, id ASC';
+// Colonnes publiques d'une pesée (cree_le reste interne au back-office)
+const COLONNES_PESEE = 'id, exploitant_id, broutard_numero, date, poids, type';
+const SELECT_PESEES_BROUTARD = `SELECT ${COLONNES_PESEE} FROM pesees WHERE exploitant_id = ? AND broutard_numero = ? ORDER BY date ASC, id ASC`;
 
 /* ----------------------------- MÈRES ----------------------------- */
 
@@ -333,6 +303,7 @@ app.delete('/api/broutards/:numero', (req, res) => {
     .prepare('DELETE FROM broutards WHERE exploitant_id = ? AND numero = ?')
     .run(exploitantConnecte(req).id, req.params.numero);
   if (info.changes === 0) return res.status(404).json({ error: 'Broutard introuvable' });
+  evenement(req, `Suppression de ${req.params.numero}`, { details: { numero: req.params.numero } });
   res.status(204).end();
 });
 
@@ -379,7 +350,7 @@ app.post('/api/broutards/:numero/sortie', (req, res) => {
     if (poids != null) {
       peseeAjoutee = Number(
         db
-          .prepare('INSERT INTO pesees (exploitant_id, broutard_numero, date, poids, type) VALUES (?, ?, ?, ?, ?)')
+          .prepare("INSERT INTO pesees (exploitant_id, broutard_numero, date, poids, type, cree_le) VALUES (?, ?, ?, ?, ?, datetime('now'))")
           .run(exploitantId, numero, date, poids, typePesee).lastInsertRowid
       );
     }
@@ -388,6 +359,10 @@ app.post('/api/broutards/:numero/sortie', (req, res) => {
     ).run(date, motif, cause, exploitantId, numero);
   })();
 
+  evenement(req, `Archivage de ${numero} (${motif})`, {
+    message: poids != null ? `Poids ${typePesee === 'carcasse' ? 'de carcasse' : 'de vente'} ajouté avec la sortie : ${poids} kg.` : null,
+    details: { numero, motif, date },
+  });
   res.json({ ...enrichirBroutard(getBroutard(exploitantId, numero)!), pesee_ajoutee_id: peseeAjoutee });
 });
 
@@ -400,6 +375,7 @@ app.delete('/api/broutards/:numero/sortie', (req, res) => {
   db.prepare(
     'UPDATE broutards SET sortie_date = NULL, sortie_motif = NULL, sortie_cause = NULL WHERE exploitant_id = ? AND numero = ?'
   ).run(exploitantId, req.params.numero);
+  evenement(req, `Restauration de ${req.params.numero}`, { details: { numero: req.params.numero } });
   res.json(enrichirBroutard(getBroutard(exploitantId, req.params.numero)!));
 });
 
@@ -433,9 +409,9 @@ app.post('/api/broutards/:numero/pesees', (req, res) => {
     if (!carcasseManquante) return res.status(409).json({ error: MESSAGE_ARCHIVE });
   }
   const info = db
-    .prepare('INSERT INTO pesees (exploitant_id, broutard_numero, date, poids, type) VALUES (?, ?, ?, ?, ?)')
+    .prepare("INSERT INTO pesees (exploitant_id, broutard_numero, date, poids, type, cree_le) VALUES (?, ?, ?, ?, ?, datetime('now'))")
     .run(exploitantId, req.params.numero, date, poidsKg, typePesee);
-  res.status(201).json(db.prepare<[number | bigint], Pesee>('SELECT * FROM pesees WHERE id = ?').get(info.lastInsertRowid));
+  res.status(201).json(db.prepare<[number | bigint], Pesee>(`SELECT ${COLONNES_PESEE} FROM pesees WHERE id = ?`).get(info.lastInsertRowid));
 });
 
 app.delete('/api/pesees/:id', (req, res) => {
@@ -455,6 +431,12 @@ app.delete('/api/pesees/:id', (req, res) => {
 });
 
 /* ---------------------- GESTION DES ERREURS ---------------------- */
+
+// Route /api inconnue : réponse JSON (avec code), jamais la page HTML d'Express
+app.use('/api', (req, res) => {
+  res.locals.gabarit = null; // pas de gabarit : l'URL réelle n'est pas journalisée
+  res.status(404).json({ error: 'Route introuvable' });
+});
 
 // Erreurs levées par express.json() (body-parser) : `type` et `status` 4xx.
 function erreurCorps(err: unknown): { status: number; type?: unknown } | null {
@@ -477,7 +459,8 @@ const gestionnaireErreurs: ErrorRequestHandler = (err: unknown, req, res, next) 
     res.status(corpsInvalide.status).json({ error });
     return;
   }
-  console.error(err);
+  // Journalisé par contexteRequete (entrée « serveur » avec la trace, même code)
+  res.locals.erreur = err;
   res.status(500).json({ error: 'Erreur interne du serveur' });
 };
 app.use(gestionnaireErreurs);

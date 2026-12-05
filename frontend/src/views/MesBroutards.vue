@@ -6,6 +6,8 @@ import { useRouter } from 'vue-router';
 import { useHead } from '@unhead/vue';
 import { api, getToken, setToken, onSessionExpiree } from '../api.js';
 import { ROUTE_CONNEXION } from '../router/routes.js';
+import { acces, lectureSeule, MESSAGE_LECTURE_SEULE } from '../session.js';
+import BandeauErreur from '../components/BandeauErreur.vue';
 import BroutardForm from '../components/BroutardForm.vue';
 import BroutardDetail from '../components/BroutardDetail.vue';
 import FicheArchivee from '../components/FicheArchivee.vue';
@@ -29,7 +31,7 @@ const meres = ref([]);
 const onglet = ref('cours'); // 'cours' | 'sortis'
 const selection = ref(null); // numéro du broutard sélectionné
 const detail = ref(null);
-const error = ref('');
+const error = ref(null); // { erreur: ErreurApi | texte, titre } affiché dans BandeauErreur
 const config = ref({ rendement_defaut: 58, rendements: [55, 58, 60] });
 const fenetre = ref(null); // 'proposition' | 'sortie' | 'supprimer' | null
 const occupe = ref(false); // requête d'archivage ou de suppression en cours
@@ -83,18 +85,24 @@ const notification = ref(null); // { texte, action?: { label, fn } }
 let timerNotification = null;
 function notifier(texte, action = null) {
   notification.value = { texte, action };
-  error.value = '';
+  error.value = null;
   clearTimeout(timerNotification);
   timerNotification = setTimeout(() => { notification.value = null; }, action ? 8000 : 4000);
 }
-function afficherErreur(message) {
-  error.value = message;
+// Les saisies en cours ne sont pas effacées : seul le bandeau (avec son code d'incident) s'affiche
+const bandeauErreur = ref(null);
+async function afficherErreur(e, titre = '') {
+  error.value = { erreur: e, titre };
+  // Abonnement terminé pendant la session : on passe en lecture seule
+  if (e?.donnees?.acces) acces.value = e.donnees.acces;
+  await nextTick();
+  bandeauErreur.value?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
 }
-async function executer(fn) {
+async function executer(fn, titre = '') {
   try {
     await fn();
   } catch (e) {
-    error.value = e.message;
+    afficherErreur(e, titre);
   }
 }
 async function agirNotification() {
@@ -106,7 +114,7 @@ async function agirNotification() {
 /* ---------- Chargement et sélection ---------- */
 
 async function charger() {
-  error.value = '';
+  error.value = null;
   try {
     [broutards.value, meres.value, config.value] = await Promise.all([
       api.listBroutards('tous'),
@@ -114,7 +122,7 @@ async function charger() {
       api.getConfig(),
     ]);
   } catch (e) {
-    error.value = e.message;
+    afficherErreur(e);
   }
 }
 
@@ -127,7 +135,7 @@ async function selectionner(numero) {
   try {
     detail.value = await api.getBroutard(numero);
   } catch (e) {
-    error.value = e.message;
+    afficherErreur(e);
   }
 }
 
@@ -207,7 +215,7 @@ async function archiver(donnees) {
     });
   } catch (e) {
     fenetre.value = null;
-    error.value = e.message;
+    afficherErreur(e, "Le broutard n'a pas été archivé.");
   } finally {
     occupe.value = false;
   }
@@ -260,7 +268,7 @@ async function confirmerSuppression() {
     notifier(`${numero} a été supprimé.`);
   } catch (e) {
     fenetre.value = null;
-    error.value = e.message;
+    afficherErreur(e, "Le broutard n'a pas été supprimé.");
   } finally {
     occupe.value = false;
   }
@@ -275,11 +283,12 @@ function reinitialiser() {
   onglet.value = 'cours';
   selection.value = null;
   detail.value = null;
-  error.value = '';
+  error.value = null;
   fenetre.value = null;
   notification.value = null;
   anneeChoisie.value = '';
   mereFiltre.value = 'toutes';
+  acces.value = 'complet';
 }
 
 async function demarrer() {
@@ -305,6 +314,7 @@ onMounted(async () => {
   if (!getToken()) return;
   try {
     exploitant.value = await api.me();
+    acces.value = exploitant.value.acces || 'complet';
     await demarrer();
   } catch {
     // Session illisible (serveur injoignable…) : retour au formulaire de connexion
@@ -336,7 +346,17 @@ onMounted(async () => {
         </p>
       </header>
 
-      <p v-if="error" class="bandeau erreur" role="alert"><Icone nom="alerte" /> {{ error }}</p>
+      <p v-if="lectureSeule" class="bandeau info" role="status">
+        <Icone nom="cadenas" />
+        <span>
+          <strong>Lecture seule</strong> {{ MESSAGE_LECTURE_SEULE }}
+          <RouterLink class="lien-formules" to="/tarifs">Voir les formules</RouterLink>
+        </span>
+      </p>
+
+      <div ref="bandeauErreur">
+        <BandeauErreur v-if="error" :erreur="error.erreur" :titre="error.titre" />
+      </div>
 
       <div class="onglets" role="group" aria-label="Afficher les broutards">
         <button :aria-pressed="onglet === 'cours'" @click="changerOnglet('cours')">En cours ({{ enCours.length }})</button>

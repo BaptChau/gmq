@@ -10,10 +10,11 @@ RUN npm run build
 # ---------- Étape runtime : nginx sert les fichiers statiques ----------
 FROM nginx:1.27-alpine AS runtime
 
-# Configuration nginx (pages pré-rendues + proxy /api vers le backend)
+# Configuration nginx (pages pré-rendues + back-office sur backof.* + proxy /api vers le backend)
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# Fichiers compilés : une page HTML par route (index.html, gmq.html, mes-broutards.html…) et assets/
+# Fichiers compilés : une page HTML par route (index.html, gmq.html, mes-broutards.html…),
+# admin.html (back-office, servi sur backof.<domaine>) et assets/
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80

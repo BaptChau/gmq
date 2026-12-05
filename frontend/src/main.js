@@ -4,6 +4,7 @@ import { ViteSSG } from 'vite-ssg';
 import App from './App.vue';
 import { routes } from './router/routes.js';
 import { installerGardes } from './router/gardes.js';
+import { installerRapportErreurs } from './rapportErreurs.js';
 import './styles/tokens.css';
 import './styles/site.css';
 import './styles/appli.css';
@@ -18,8 +19,10 @@ function scrollBehavior(to, from, position) {
 export const createApp = ViteSSG(
   App,
   { routes, scrollBehavior },
-  ({ router, isClient }) => {
-    if (isClient) installerGardes(router);
+  ({ app, router, isClient }) => {
+    if (!isClient) return;
+    installerGardes(router);
+    installerRapportErreurs(app);
   },
   // En production, le navigateur reprend (hydrate) le HTML pré-rendu au lieu de le recréer.
   // En dev il n'y a pas de pré-rendu : rendu classique.
