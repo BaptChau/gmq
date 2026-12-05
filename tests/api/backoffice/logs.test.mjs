@@ -45,6 +45,11 @@ describe('code d’incident', () => {
     erreurAvecCode(await req('POST', '/api/auth/login', { body: { email: e.email, mot_de_passe: 'faux-faux' } }), 401);
     erreurAvecCode(await e.get('/api/broutards/INCONNU'), 404);
     erreurAvecCode(await admin.get('/api/admin/exploitants/999999'), 404);
+    for (const [m, chemin] of [['GET', '/api/nexiste-pas'], ['POST', '/api/broutards-inconnus/1'], ['GET', '/api/admin/nexiste-pas']]) {
+      const inc = await req(m, chemin, { token: chemin.startsWith('/api/admin') ? admin.token : e.token });
+      erreurAvecCode(inc, 404);
+      expect(inc.body.error).toBe('Route introuvable');
+    }
     await e.post('/api/broutards', { numero: 'DOUBLON', debut_engraissement: '2026-03-01' });
     erreurAvecCode(await e.post('/api/broutards', { numero: 'DOUBLON', debut_engraissement: '2026-03-01' }), 409);
     const r = await req('POST', '/api/auth/register', { body: { email: e.email, mot_de_passe: 'motdepasse' } });
@@ -85,6 +90,11 @@ describe('logs consultables par l’admin', () => {
 
   it.each(['24h', '7j', '30j'])('periode=%s accepté', async (periode) => {
     expect((await admin.get(`/api/admin/logs?periode=${periode}`)).status).toBe(200);
+  });
+
+  it('sans periode (défaut 24h) → 200 ; periode hors liste → 400 avec code', async () => {
+    expect((await admin.get('/api/admin/logs')).status).toBe(200);
+    erreurAvecCode(await admin.get('/api/admin/logs?periode=1an'), 400);
   });
 
   it('filtres exploitant_id et q (nom/email de l’exploitant)', async () => {

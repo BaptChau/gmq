@@ -22,7 +22,10 @@ beforeAll(async () => {
 });
 afterAll(() => backend?.stop());
 
-const reglages = (r) => ({ date_activation: aujourdhui(), essai_jours: 0, nouveaux: 'gratuit', sans_abonnement: 'lecture_seule', prevenir_email: false, ...r });
+// nouveaux: 'essai' : les comptes de ce fichier sont créés le jour même de l'activation ; pour le
+// backend, un compte inscrit à partir de date_activation est un « nouveau » (formule Gratuit si
+// nouveaux = 'gratuit'). Avec 'essai', son essai court depuis l'inscription (0 jour = terminé).
+const reglages = (r) => ({ date_activation: aujourdhui(), essai_jours: 0, nouveaux: 'essai', sans_abonnement: 'lecture_seule', prevenir_email: false, ...r });
 
 /** L'exploitant peut-il encore saisir (POST, PUT, DELETE) ? Renvoie les statuts. */
 async function ecritures(e, suffixe) {
@@ -60,13 +63,26 @@ describe('état gratuit (défaut)', () => {
     for (const f of r.body.formules) expect(Object.keys(f)).toEqual(expect.arrayContaining(['code', 'libelle', 'prix_annuel_centimes', 'limite', 'proposee']));
   });
 
-  it('PUT formules avec le même corps {formules:[...]}', async () => {
+  it('PUT formules avec le même corps {formules:[...]} (limite : entier ou null)', async () => {
     const { formules } = (await admin.get('/api/admin/abonnements/formules')).body;
-    const modif = formules.map((f) => (f.code === 'standard' ? { ...f, prix_annuel_centimes: 4900, limite: 'Sans limite', proposee: true } : f));
+    for (const f of formules) expect(f.limite === null || Number.isInteger(f.limite), `limite de ${f.code}`).toBe(true);
+    // limite 1 pour standard : elle n'est pas appliquée (le compte offert « standard » saisit plusieurs broutards plus bas)
+    const modif = formules.map((f) =>
+      f.code === 'standard' ? { ...f, prix_annuel_centimes: 4900, limite: 1, proposee: true }
+        : f.code === 'pro' ? { ...f, limite: null, proposee: true } : f);
     const r = await admin.put('/api/admin/abonnements/formules', { formules: modif });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    const relu = (await admin.get('/api/admin/abonnements/formules')).body.formules.find((f) => f.code === 'standard');
-    expect(relu).toMatchObject({ prix_annuel_centimes: 4900, limite: 'Sans limite', proposee: true });
+    const relu = (await admin.get('/api/admin/abonnements/formules')).body.formules;
+    expect(relu.find((f) => f.code === 'standard')).toMatchObject({ prix_annuel_centimes: 4900, limite: 1, proposee: true });
+    expect(relu.find((f) => f.code === 'pro')).toMatchObject({ limite: null, proposee: true });
+  });
+
+  it('PUT formules : limite non entière → 400 avec code', async () => {
+    const { formules } = (await admin.get('/api/admin/abonnements/formules')).body;
+    for (const limite of ['Sans limite', 2.5, -1]) {
+      const modif = formules.map((f) => (f.code === 'standard' ? { ...f, limite } : f));
+      erreurAvecCode(await admin.put('/api/admin/abonnements/formules', { formules: modif }), 400);
+    }
   });
 });
 
@@ -121,12 +137,43 @@ describe('abonnements actifs (date du jour)', () => {
     erreurAvecCode(await ancien.post('/api/broutards/AB-1/pesees', { date: '2026-04-01', poids: 300 }), 403);
   });
 
-  it('le compte offert n’est pas bloqué', async () => {
+  it('le compte offert n’est pas bloqué (et la limite de formule n’est pas appliquée)', async () => {
     const me = (await offert.get('/api/auth/me')).body;
     expect(me).toMatchObject({ acces: 'complet' });
-    expect(me.abonnement).toMatchObject({ formule: 'standard', offert: expect.anything() });
+    expect(me.abonnement).toMatchObject({ formule: 'standard', offert: true });
     const { post, put, del } = await ecritures(offert, 'o');
     expect([post.status, put.status, del.status]).toEqual([201, 200, 204]);
+    expect((await offert.post('/api/broutards', { numero: 'OF-2', debut_engraissement: '2026-03-01' })).status).toBe(201);
+  });
+
+  it('un abonnement offert est toujours valide, même expiré ou annulé', async () => {
+    const o = await admin.put(`/api/admin/exploitants/${offert.id}/abonnement`, {
+      formule: 'standard', statut: 'annule', debut: dansNJours(-30), fin: dansNJours(-1), notes: 'offert expiré', offert: true,
+    });
+    expect(o.status, JSON.stringify(o.body)).toBe(200);
+    expect((await offert.get('/api/auth/me')).body).toMatchObject({ acces: 'complet' });
+    expect((await offert.post('/api/broutards', { numero: 'OF-3', debut_engraissement: '2026-03-01' })).status).toBe(201);
+    const remis = await admin.put(`/api/admin/exploitants/${offert.id}/abonnement`, {
+      formule: 'standard', statut: 'actif', debut: aujourdhui(), fin: null, notes: 'test', offert: true,
+    });
+    expect(remis.status).toBe(200);
+  });
+
+  it('un abonnement payant expiré ne donne plus accès', async () => {
+    const r = await admin.put(`/api/admin/exploitants/${ancien.id}/abonnement`, {
+      formule: 'standard', statut: 'actif', debut: dansNJours(-30), fin: dansNJours(-1), notes: null, offert: false,
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect((await ancien.get('/api/auth/me')).body).toMatchObject({ acces: 'lecture_seule' });
+    expect((await admin.delete(`/api/admin/exploitants/${ancien.id}/abonnement`)).status).toBe(204);
+  });
+
+  it('nouveaux = gratuit : un compte inscrit après l’activation garde l’accès complet sans essai', async () => {
+    expect((await admin.put('/api/admin/abonnements/reglages', reglages({ nouveaux: 'gratuit' }))).status).toBe(200);
+    const nouveau = await exploitantActif(backend, admin, { nom: 'Nouveau gratuit' });
+    expect((await nouveau.get('/api/auth/me')).body).toMatchObject({ acces: 'complet' });
+    expect((await nouveau.post('/api/broutards', { numero: 'NG-1', debut_engraissement: '2026-03-01' })).status).toBe(201);
+    expect((await admin.put('/api/admin/abonnements/reglages', reglages())).status).toBe(200);
   });
 
   it('liste des abonnements : {items:[{exploitant_id, nom, formule, statut, debut, fin, notes, offert, acces}]}', async () => {
@@ -144,8 +191,14 @@ describe('abonnements actifs (date du jour)', () => {
 
   it('réglage bloque : 403 même en lecture', async () => {
     expect((await admin.put('/api/admin/abonnements/reglages', reglages({ sans_abonnement: 'bloque' }))).status).toBe(200);
-    expect((await ancien.get('/api/auth/me')).body).toMatchObject({ acces: 'bloque' });
-    erreurAvecCode(await ancien.get('/api/broutards'), 403);
+    // /api/auth/me reste ouvert pour que l'app affiche l'écran « abonnement terminé »
+    const me = await ancien.get('/api/auth/me');
+    expect(me.status).toBe(200);
+    expect(me.body).toMatchObject({ acces: 'bloque' });
+    for (const r of [await ancien.get('/api/broutards'), await ancien.get('/api/broutards/AB-1'), await ancien.post('/api/broutards', { numero: 'B-1', debut_engraissement: '2026-03-01' })]) {
+      erreurAvecCode(r, 403);
+      expect(r.body.acces).toBe('bloque');
+    }
     expect((await offert.get('/api/broutards')).status).toBe(200);
   });
 

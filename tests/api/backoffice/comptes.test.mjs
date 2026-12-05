@@ -61,7 +61,8 @@ describe('inscription en attente puis validation', () => {
 
   it('valider → email « Votre compte GMQ est prêt » et connexion possible', async () => {
     const r = await admin.post(`/api/admin/exploitants/${e.id}/valider`, {});
-    expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ id: e.id, email: e.email, statut: 'actif' });
     const mail = await attendreEmail(backend, e.email, (m) => m.subject === 'Votre compte GMQ est prêt');
     expect(mail).toMatchObject({ subject: 'Votre compte GMQ est prêt', text: expect.any(String) });
     const ok = await login(e);
@@ -92,7 +93,8 @@ describe('refus d’une inscription', () => {
     const e = await inscrire(backend, admin);
     const motif = 'Exploitation hors zone de test';
     const r = await admin.post(`/api/admin/exploitants/${e.id}/refuser`, { motif });
-    expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+    expect(r.status, JSON.stringify(r.body)).toBe(204);
+    expect(r.texte).toBe('');
     const mail = await attendreEmail(backend, e.email);
     expect(`${mail.text} ${mail.html || ''}`).toContain(motif);
     erreurAvecCode(await admin.get(`/api/admin/exploitants/${e.id}`), 404);
@@ -103,9 +105,7 @@ describe('refus d’une inscription', () => {
   it('on ne peut refuser qu’un compte en attente', async () => {
     const e = await exploitantActif(backend, admin);
     const r = await admin.post(`/api/admin/exploitants/${e.id}/refuser`, { motif: 'test' });
-    expect(r.status).toBeGreaterThanOrEqual(400);
-    expect(r.status).toBeLessThan(500);
-    expect(r.body.code).toBeTruthy();
+    erreurAvecCode(r, 409);
     expect((await admin.get(`/api/admin/exploitants/${e.id}`)).status).toBe(200);
   });
 });
@@ -115,7 +115,8 @@ describe('gel, réactivation, fermeture des sessions', () => {
     const e = await exploitantActif(backend, admin);
     expect((await e.get('/api/broutards')).status).toBe(200);
     const g = await admin.post(`/api/admin/exploitants/${e.id}/geler`, { motif: 'Usage abusif', precision: 'test automatique' });
-    expect(g.status, JSON.stringify(g.body)).toBeLessThan(300);
+    expect(g.status, JSON.stringify(g.body)).toBe(200);
+    expect(g.body).toMatchObject({ id: e.id, statut: 'gele', statut_motif: 'Usage abusif · test automatique' });
 
     expect([401, 403]).toContain((await e.get('/api/broutards')).status);
     const r = await login(e);
@@ -123,11 +124,12 @@ describe('gel, réactivation, fermeture des sessions', () => {
     expect(r.body).toMatchObject({ error: MSG_GELE, statut: 'gele' });
     const fiche = (await admin.get(`/api/admin/exploitants/${e.id}`)).body;
     expect(fiche).toMatchObject({ statut: 'gele' });
-    expect(fiche.statut_motif).toContain('Usage abusif');
+    expect(fiche.statut_motif).toBe('Usage abusif · test automatique');
     expect((await admin.get('/api/admin/exploitants?statut=gele')).body.items.map((x) => x.id)).toContain(e.id);
 
     const re = await admin.post(`/api/admin/exploitants/${e.id}/reactiver`, {});
-    expect(re.status, JSON.stringify(re.body)).toBeLessThan(300);
+    expect(re.status, JSON.stringify(re.body)).toBe(200);
+    expect(re.body).toMatchObject({ id: e.id, statut: 'actif' });
     const ok = await login(e);
     expect(ok.status).toBe(200);
     expect((await req('GET', '/api/broutards', { token: ok.body.token })).status).toBe(200);
@@ -136,9 +138,41 @@ describe('gel, réactivation, fermeture des sessions', () => {
   it('fermer les sessions invalide les jetons existants, sans bloquer la connexion', async () => {
     const e = await exploitantActif(backend, admin);
     const r = await admin.post(`/api/admin/exploitants/${e.id}/fermer-sessions`, {});
-    expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ id: e.id, statut: 'actif' });
     expect([401, 403]).toContain((await e.get('/api/broutards')).status);
     expect((await login(e)).status).toBe(200);
+  });
+
+  it('geler sans précision : statut_motif = libellé seul ; motif hors liste → 400', async () => {
+    const e = await exploitantActif(backend, admin);
+    erreurAvecCode(await admin.post(`/api/admin/exploitants/${e.id}/geler`, { motif: 'Pas content' }), 400);
+    const g = await admin.post(`/api/admin/exploitants/${e.id}/geler`, { motif: 'Impayé' });
+    expect(g.status, JSON.stringify(g.body)).toBe(200);
+    expect(g.body).toMatchObject({ statut: 'gele', statut_motif: 'Impayé' });
+  });
+
+  it('transitions interdites → 409 : geler seulement un actif, valider/refuser seulement en attente, réactiver seulement un gelé', async () => {
+    const attente = await inscrire(backend, admin);
+    erreurAvecCode(await admin.post(`/api/admin/exploitants/${attente.id}/geler`, { motif: 'Autre', precision: 'x' }), 409);
+    erreurAvecCode(await admin.post(`/api/admin/exploitants/${attente.id}/reactiver`, {}), 409);
+
+    const actif = await exploitantActif(backend, admin);
+    erreurAvecCode(await admin.post(`/api/admin/exploitants/${actif.id}/valider`, {}), 409);
+    erreurAvecCode(await admin.post(`/api/admin/exploitants/${actif.id}/reactiver`, {}), 409);
+
+    expect((await admin.post(`/api/admin/exploitants/${actif.id}/geler`, { motif: 'Demande du client' })).status).toBe(200);
+    erreurAvecCode(await admin.post(`/api/admin/exploitants/${actif.id}/geler`, { motif: 'Autre' }), 409);
+    erreurAvecCode(await admin.post(`/api/admin/exploitants/${actif.id}/valider`, {}), 409);
+    erreurAvecCode(await admin.post(`/api/admin/exploitants/${actif.id}/refuser`, { motif: 'non' }), 409);
+    expect((await admin.get(`/api/admin/exploitants/${actif.id}`)).body).toMatchObject({ statut: 'gele', statut_motif: 'Demande du client' });
+  });
+
+  it('lien-mot-de-passe → 200 avec le compte', async () => {
+    const e = await exploitantActif(backend, admin);
+    const r = await admin.post(`/api/admin/exploitants/${e.id}/lien-mot-de-passe`, { fermer_sessions: false });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ id: e.id, email: e.email, statut: 'actif' });
   });
 
   it('404 JSON avec code pour un exploitant inconnu', async () => {
@@ -203,6 +237,11 @@ describe('fiche support : activité, broutards, journal', () => {
 });
 
 describe('tableau de bord', () => {
+  it('sans periode (défaut 7j) → 200 ; periode hors liste → 400 avec code', async () => {
+    expect((await admin.get('/api/admin/tableau-de-bord')).status).toBe(200);
+    erreurAvecCode(await admin.get('/api/admin/tableau-de-bord?periode=1an'), 400);
+  });
+
   it.each(['24h', '7j', '30j'])('periode=%s : forme attendue', async (periode) => {
     const r = await admin.get(`/api/admin/tableau-de-bord?periode=${periode}`);
     expect(r.status, JSON.stringify(r.body)).toBe(200);

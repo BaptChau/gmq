@@ -41,11 +41,11 @@ describe('création et enrôlement d’un admin', () => {
     expect((await req('GET', '/api/admin/exploitants', { token: enrolement.jeton })).status).toBe(401);
   });
 
-  it('enrôlement refusé avec un mauvais code TOTP', async () => {
+  it('enrôlement refusé avec un mauvais code TOTP → 400 avec essais_restants', async () => {
     const faux = codeTotp(enrolement.secret) === '000000' ? '111111' : '000000';
     const r = await req('POST', '/api/admin/enrolement', { body: { code: faux }, token: enrolement.jeton });
-    expect(r.status).toBeGreaterThanOrEqual(400);
-    expect(r.status).toBeLessThan(500);
+    erreurAvecCode(r, 400);
+    expect(r.body.essais_restants).toEqual(expect.any(Number));
     expect(r.body).not.toHaveProperty('token');
   });
 
@@ -79,6 +79,25 @@ describe('création et enrôlement d’un admin', () => {
     expect((await req('GET', '/api/admin/me', { token: r2.body.token })).status).toBe(200);
     // Et ce code-là ne repasse pas non plus
     expect((await req('POST', '/api/admin/login', { body: { identifiant: 'alice', code: suivant } })).status).toBe(401);
+  });
+});
+
+describe('npm run admin sur un admin existant', () => {
+  it('réinitialise le TOTP et ferme les sessions ; le nouveau code d’activation relance l’enrôlement', async () => {
+    const dora = await connecterAdmin(backend, 'dora');
+    expect((await dora.get('/api/admin/me')).status).toBe(200);
+    const nouveau = await creerAdmin(backend, 'dora');
+    expect(nouveau).not.toBe(dora.activation);
+    // Ancienne session fermée
+    erreurAvecCode(await dora.get('/api/admin/me'), 401);
+    // Ancien secret TOTP inutilisable
+    const ancien = await req('POST', '/api/admin/login', { body: { identifiant: 'dora', code: codePourPas(dora.secret, dora.pasEnrolement + 1) } });
+    expect(ancien.status).toBe(401);
+    expect(ancien.body).not.toHaveProperty('token');
+    // Nouveau code d'activation : nouvel enrôlement avec un nouveau secret
+    const r = await req('POST', '/api/admin/login', { body: { identifiant: 'dora', code: nouveau } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.enrolement.secret).not.toBe(dora.secret);
   });
 });
 

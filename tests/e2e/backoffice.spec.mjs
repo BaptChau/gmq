@@ -183,7 +183,7 @@ test.describe('app : inscription en attente et lecture seule', () => {
     const api = await adminParApi();
     const e = await exploitantValide(api);
     const r = await api.put('/api/admin/abonnements/reglages', {
-      date_activation: aujourdhui(), essai_jours: 0, nouveaux: 'gratuit', sans_abonnement: 'lecture_seule', prevenir_email: false,
+      date_activation: aujourdhui(), essai_jours: 0, nouveaux: 'essai', sans_abonnement: 'lecture_seule', prevenir_email: false,
     });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     try {

@@ -80,6 +80,11 @@ describe('filtres et export', () => {
     expect((await admin.get(`/api/admin/journal?periode=${p}`)).status).toBe(200);
   });
 
+  it('sans periode (défaut 30j) → 200 ; periode hors liste → 400 avec code', async () => {
+    expect((await admin.get('/api/admin/journal')).status).toBe(200);
+    erreurAvecCode(await admin.get('/api/admin/journal?periode=24h'), 400);
+  });
+
   it('export CSV : text/csv, en-tête + lignes, et l’export lui-même est journalisé', async () => {
     const avant = (await admin.get('/api/admin/journal?periode=1an')).body.items.length;
     const r = await admin.get('/api/admin/journal.csv?periode=1an');
@@ -87,7 +92,12 @@ describe('filtres et export', () => {
     expect(r.headers.get('content-type')).toMatch(/text\/csv/);
     const lignes = r.texte.trim().split(/\r?\n/);
     expect(lignes.length).toBeGreaterThan(1);
-    expect(lignes[0]).toMatch(/[;,]/);
+    expect(lignes[0].replace(/^\uFEFF/, '')).toBe('Date;Admin;Catégorie;Action;Exploitant;Détail');
+    expect(lignes.slice(1).every((l) => l.split(';').length >= 6)).toBe(true);
+    // BOM UTF-8 en tête (fetch().text() le retire : lecture des octets bruts)
+    const brut = await fetch(`${backend.url}/api/admin/journal.csv?periode=1an`, { headers: { Authorization: `Bearer ${admin.token}` } });
+    const octets = new Uint8Array(await brut.arrayBuffer());
+    expect([...octets.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect((await admin.get('/api/admin/journal?periode=1an')).body.items.length).toBeGreaterThan(avant);
   });
 
