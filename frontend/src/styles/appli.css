@@ -1,5 +1,8 @@
-/* Application exploitant (domaine principal) */
-@import './tokens.css';
+/* Application exploitant (/mes-broutards) et formulaire de connexion / inscription.
+   Toutes les règles sont limitées aux éléments placés dans .appli : le site public
+   (site.css) et l'application partagent le même document sans se gêner.
+   :where() garde la spécificité d'origine des sélecteurs. */
+:where(.appli) {
 
 .container { max-width: 1280px; margin: 0 auto; padding: 0 20px 64px; }
 
@@ -143,18 +146,17 @@ td.actions { text-align: right; }
 
 .mt { margin-top: 18px; }
 
-/* ---------- Connexion / inscription ---------- */
+/* ---------- Connexion / inscription (entre l'en-tête et le pied du site public) ---------- */
 .login-wrap {
-  min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 24px; padding: 32px 16px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 24px; padding: 64px 16px 88px;
 }
+@media (max-width: 700px) { .login-wrap { padding: 40px 16px 56px; } }
 .login-card { width: 100%; max-width: 440px; margin: 0; padding: 32px 28px; }
 .login-titre { margin: 0 0 6px; font-size: 1.6rem; }
 .login-card .aide { margin-bottom: 24px; }
 .bascule { text-align: center; margin: 20px 0 0; color: var(--muted); }
 .info-donnees { margin: 14px 0 0; color: var(--muted); font-size: 0.92rem; text-align: center; }
-.liens-site { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; margin: 0; font-size: 0.95rem; }
-.liens-site a { color: var(--muted); }
 
 /* ---------- Onglets En cours / Sortis ---------- */
 .onglets {
@@ -306,3 +308,4 @@ button.bouton-danger:hover { background: #8c2f28; border-color: #8c2f28; color: 
 .notification .notification-fermer { min-width: 44px; padding: 6px; color: #fff; font-size: 1.4rem; }
 .notification .notification-fermer:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 @media (max-width: 860px) { .zone-notification { left: 12px; right: 12px; bottom: 16px; max-width: none; } }
+}

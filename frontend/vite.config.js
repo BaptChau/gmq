@@ -1,85 +1,48 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import vue from '@vitejs/plugin-vue';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
-const chemin = (p) => fileURLToPath(new URL(p, import.meta.url));
-
-// Pages du site de présentation (servies sur landing.<domaine>, voir nginx.conf).
-// Clé = adresse publique, valeur = fichier source.
-const PAGES_LANDING = {
-  '/': 'landing/index.html',
-  '/fonctionnement': 'landing/fonctionnement.html',
-  '/gmq': 'landing/gmq.html',
-  '/mentions-legales': 'landing/mentions-legales.html',
-  '/confidentialite': 'landing/confidentialite.html',
-};
+import { existsSync, readFileSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
 
 /**
- * Pages du site : insère les blocs communs (<!-- inclure: entete -->) et marque
- * le lien de la page courante (aria-current) pour la navigation.
+ * `vite preview` comme nginx en production : une adresse sans page pré-rendue
+ * reçoit dist/404.html avec le code 404 (et non index.html, qui est l'accueil).
  */
-function inclusionsLanding() {
+function page404Preview() {
   return {
-    name: 'inclusions-landing',
-    transformIndexHtml: {
-      order: 'pre',
-      handler(html, ctx) {
-        if (!ctx.path.startsWith('/landing/')) return html;
-        let sortie = html.replace(/<!-- inclure: ([\w-]+) -->/g, (_, nom) =>
-          readFileSync(chemin(`./landing/partiels/${nom}.html`), 'utf-8')
-        );
-        const route = Object.keys(PAGES_LANDING).find((r) => `/${PAGES_LANDING[r]}` === ctx.path);
-        if (route && route !== '/')
-          sortie = sortie.replaceAll(`<a href="${route}">`, `<a href="${route}" aria-current="page">`);
-        return sortie;
-      },
-    },
-  };
-}
-
-/**
- * En dev, reproduit le routage nginx : http://landing.localhost:5173 sert le site,
- * et /connexion, /inscription renvoient vers l'application sur localhost.
- */
-function routageLandingDev() {
-  return {
-    name: 'routage-landing-dev',
-    configureServer(server) {
+    name: 'page-404-preview',
+    configurePreviewServer(server) {
+      const dist = resolve(server.config.root, server.config.build.outDir);
       server.middlewares.use((req, res, next) => {
-        const hote = req.headers.host || '';
-        if (!hote.startsWith('landing.')) return next();
-        const [chemin, requete = ''] = req.url.split('?');
-        const appli = `http://${hote.slice('landing.'.length)}/`;
-        if (chemin === '/connexion' || chemin === '/inscription') {
-          res.statusCode = 302;
-          res.setHeader('Location', chemin === '/inscription' ? `${appli}?inscription` : appli);
-          return res.end();
-        }
-        if (PAGES_LANDING[chemin]) req.url = `/${PAGES_LANDING[chemin]}${requete ? `?${requete}` : ''}`;
-        next();
+        const chemin = decodeURIComponent((req.url || '/').split('?')[0]);
+        if (req.method !== 'GET' || chemin === '/' || chemin.startsWith('/api/') || extname(chemin)) return next();
+        const fichier = join(dist, chemin.replace(/\/$/, ''));
+        if (existsSync(`${fichier}.html`) || existsSync(join(fichier, 'index.html'))) return next();
+        res.statusCode = 404;
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(readFileSync(join(dist, '404.html')));
       });
     },
   };
 }
 
-export default defineConfig({
-  plugins: [vue(), inclusionsLanding(), routageLandingDev()],
-  build: {
-    rollupOptions: {
-      input: {
-        main: chemin('./index.html'),
-        ...Object.fromEntries(
-          Object.values(PAGES_LANDING).map((f) => [f.replace(/\W+/g, '-').replace(/-html$/, ''), chemin(`./${f}`)])
-        ),
-      },
+export default defineConfig(({ mode }) => {
+  // Adresse du backend Express pour le proxy /api (dev et `vite preview`).
+  // Exemple : API_PROXY_TARGET=http://localhost:3102 npm run dev
+  const env = loadEnv(mode, process.cwd(), '');
+  const cibleApi = env.API_PROXY_TARGET || 'http://localhost:3000';
+  const proxy = { '/api': { target: cibleApi, changeOrigin: true } };
+
+  return {
+    plugins: [vue(), page404Preview()],
+    server: { port: 5173, proxy },
+    preview: { proxy },
+    // Pré-rendu (vite-ssg build) : un fichier HTML par route, ex. dist/gmq.html
+    ssgOptions: {
+      dirStyle: 'flat',
+      formatting: 'none',
+      // Routes sans paramètre + la page 404 (route attrape-tout). La page d'accueil,
+      // enfant de « / » avec un chemin vide, ressort en '' : déjà couverte par '/'.
+      includedRoutes: (chemins) => [...chemins.filter((c) => c && !c.includes(':') && !c.includes('*')), '/404'],
     },
-  },
-  server: {
-    port: 5173,
-    // Proxy des appels /api vers le backend Express
-    proxy: {
-      '/api': 'http://localhost:3000',
-    },
-  },
+  };
 });

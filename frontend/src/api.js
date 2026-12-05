@@ -2,9 +2,13 @@
 const BASE = '/api';
 const CLE_JETON = 'gmq_token';
 
-// Jeton JWT de la session, conservé dans le navigateur
+// Jeton JWT de la session, conservé dans le navigateur.
+// Au pré-rendu (build vite-ssg, sous Node) il n'y a ni window ni localStorage : pas de jeton.
+const navigateur = typeof window !== 'undefined';
 let token = null;
-try { token = localStorage.getItem(CLE_JETON); } catch { /* stockage indisponible */ }
+if (navigateur) {
+  try { token = window.localStorage.getItem(CLE_JETON); } catch { /* stockage indisponible */ }
+}
 
 export function getToken() {
   return token;
@@ -12,13 +16,14 @@ export function getToken() {
 
 export function setToken(valeur) {
   token = valeur;
+  if (!navigateur) return;
   try {
-    if (valeur) localStorage.setItem(CLE_JETON, valeur);
-    else localStorage.removeItem(CLE_JETON);
+    if (valeur) window.localStorage.setItem(CLE_JETON, valeur);
+    else window.localStorage.removeItem(CLE_JETON);
   } catch { /* stockage indisponible */ }
 }
 
-// Appelé quand le serveur refuse le jeton (session expirée) : défini par App.vue
+// Appelé quand le serveur refuse le jeton (session expirée) : défini par views/MesBroutards.vue
 let surSessionExpiree = () => {};
 export function onSessionExpiree(fn) {
   surSessionExpiree = fn;

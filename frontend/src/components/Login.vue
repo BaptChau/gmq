@@ -1,16 +1,14 @@
 <script setup>
 import { ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { api, setToken } from '../api.js';
 import Icone from './Icone.vue';
-import Logo from './Logo.vue';
 
+// 'login' (adresse /connexion) ou 'register' (adresse /inscription)
+const props = defineProps({ mode: { type: String, default: 'login' } });
 const emit = defineEmits(['connecte']);
+const router = useRouter();
 
-// 'login' ou 'register' ; les liens « Créer un compte » du site arrivent avec ?inscription
-const mode = ref(new URLSearchParams(location.search).has('inscription') ? 'register' : 'login');
-
-// Site de présentation : même domaine, préfixé par « landing. »
-const urlSite = `${location.protocol}//landing.${location.host}/`;
 const email = ref('');
 const mot_de_passe = ref('');
 const nom = ref('');
@@ -26,7 +24,7 @@ async function valider() {
   enCours.value = true;
   try {
     const data =
-      mode.value === 'login'
+      props.mode === 'login'
         ? await api.login({ email: email.value, mot_de_passe: mot_de_passe.value })
         : await api.register({ email: email.value, mot_de_passe: mot_de_passe.value, nom: nom.value });
     setToken(data.token);
@@ -38,15 +36,16 @@ async function valider() {
   }
 }
 
+// Passe de la connexion à l'inscription (et inversement) en changeant d'adresse :
+// la page reste la même, l'email déjà saisi est conservé.
 function basculer() {
-  mode.value = mode.value === 'login' ? 'register' : 'login';
   erreur.value = '';
+  router.push(props.mode === 'login' ? '/inscription' : '/connexion');
 }
 </script>
 
 <template>
   <div class="login-wrap">
-    <Logo />
     <div class="card login-card">
       <h1 class="login-titre">{{ mode === 'login' ? 'Connexion' : 'Créer un compte' }}</h1>
       <p class="aide">
@@ -85,7 +84,7 @@ function basculer() {
 
       <p v-if="mode === 'register'" class="info-donnees">
         Vos données servent uniquement au suivi de vos animaux.
-        <a :href="`${urlSite}confidentialite`">Politique de confidentialité</a>
+        <RouterLink to="/confidentialite">Politique de confidentialité</RouterLink>
       </p>
 
       <p class="bascule">
@@ -99,9 +98,5 @@ function basculer() {
         </template>
       </p>
     </div>
-    <p class="liens-site">
-      <a :href="urlSite">Découvrir l'application</a>
-      <a :href="`${urlSite}mentions-legales`">Mentions légales</a>
-    </p>
   </div>
 </template>
