@@ -1,5 +1,7 @@
-/* Site de présentation (landing.<domaine>) */
-@import '../tokens.css';
+/* Site public : pages de présentation (layouts/SiteLayout.vue).
+   Toutes les règles sont limitées aux éléments placés dans .site (voir appli.css).
+   :where() garde la spécificité d'origine des sélecteurs. */
+:where(.site) {
 
 .page { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
 
@@ -159,3 +161,4 @@ h2.titre-section { font-size: clamp(1.7rem, 3.5vw, 2.3rem); margin: 0 0 14px; ma
 .pied a { color: var(--muted); text-decoration: none; }
 .pied a:hover { color: var(--text); }
 .pied p { margin: 10px 0 0; }
+}
