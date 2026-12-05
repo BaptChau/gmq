@@ -9,7 +9,8 @@ Application de suivi d'engraissement de broutards avec calcul automatique du **G
 
 - **exploitants** : `id`, `email` (unique), `mot_de_passe` (hash bcrypt), `nom`
 - **meres** : `id`, `exploitant_id` → exploitants, `numero` (unique par exploitant), `nom`
-- **broutards** : clé primaire `(exploitant_id, numero)`, `mere_id` → meres, `debut_engraissement`, `rendement` (%) optionnel
+- **broutards** : clé primaire `(exploitant_id, numero)`, `mere_id` → meres, `debut_engraissement`, `rendement` (%) optionnel,
+  `sortie_date` / `sortie_motif` (`abattoir`, `vendu`, `mort`) / `sortie_cause` (NULL tant que l'animal est en cours)
 - **pesees** : `id`, `(exploitant_id, broutard_numero)` → broutards, `date`, `poids` (kg), `type` (`vif` ou `carcasse`)
 
 ### Comptes exploitants
@@ -31,6 +32,17 @@ besoin par un rendement propre à chaque broutard (sélecteur 55 / 58 / 60 %).
 
 Le **GMQ** n'est pas stocké : il est calculé à la volée à partir des pesées (carcasse convertie en poids vif) :
 `(dernier poids vif − premier poids vif) / nombre de jours`, exprimé en **g/jour** (null si < 2 pesées).
+
+### Sortie de l'élevage (archivage)
+Un broutard parti à l'abattoir, vendu sur pied ou mort est **archivé** : il quitte la liste « En cours »
+pour l'onglet « Sortis », sans rien perdre de ses pesées.
+- Après la saisie d'un poids de carcasse, l'application propose d'archiver l'animal (motif abattoir,
+  date de la pesée). L'archivage reste possible à la main depuis la fiche, avec le motif et la date.
+- Le poids saisi à l'archivage (carcasse, ou poids à la vente) est enregistré comme dernière pesée.
+- Une fiche archivée est en lecture seule, sauf pour ajouter le poids de carcasse d'une sortie
+  d'abattoir s'il manque. Elle peut être remise dans les broutards en cours, ou supprimée définitivement.
+- Le **bilan des sortis** (par année et par mère) donne le GMQ moyen, sans les animaux morts,
+  et la carcasse moyenne des sorties d'abattoir.
 
 ## Site de présentation (`landing.<domaine>`)
 
@@ -123,9 +135,11 @@ Toutes les routes sauf `/api/auth/register`, `/api/auth/login` et `/api/config` 
 | GET | `/api/meres` | Liste des mères |
 | POST | `/api/meres` | Créer une mère |
 | DELETE | `/api/meres/:id` | Supprimer une mère |
-| GET | `/api/broutards` | Liste des broutards (avec GMQ) |
+| GET | `/api/broutards?statut=` | Liste des broutards (avec GMQ) ; `statut` : `en_cours`, `sortis` ou `tous` (défaut) |
 | GET | `/api/broutards/:numero` | Détail d'un broutard + pesées |
 | POST | `/api/broutards` | Créer un broutard |
 | DELETE | `/api/broutards/:numero` | Supprimer un broutard (+ ses pesées) |
-| POST | `/api/broutards/:numero/pesees` | Ajouter une pesée |
+| POST | `/api/broutards/:numero/sortie` | Archiver (`motif`, `date`, `poids` et `cause` facultatifs) → `pesee_ajoutee_id` |
+| DELETE | `/api/broutards/:numero/sortie` | Restaurer un broutard archivé |
+| POST | `/api/broutards/:numero/pesees` | Ajouter une pesée (refusé sur un archivé, sauf carcasse manquante) |
 | DELETE | `/api/pesees/:id` | Supprimer une pesée |

@@ -5,7 +5,7 @@ import Icone from './Icone.vue';
 import { niveauCroissance, dateLisible, nombre } from '../format.js';
 
 const props = defineProps({ broutard: Object });
-const emit = defineEmits(['change', 'supprimer', 'erreur']);
+const emit = defineEmits(['change', 'archiver', 'supprimer', 'erreur']);
 
 const date = ref(new Date().toISOString().slice(0, 10));
 const poids = ref('');
@@ -39,8 +39,11 @@ async function ajouterPesee() {
       type: typePesee.value,
     });
     poids.value = '';
-    montrerSucces(typePesee.value === 'carcasse' ? 'Poids de carcasse enregistré.' : 'Pesée enregistrée.');
-    emit('change');
+    const estCarcasse = typePesee.value === 'carcasse';
+    if (estCarcasse) typePesee.value = 'vif';
+    else montrerSucces('Pesée enregistrée.');
+    // Après un poids de carcasse, le parent propose d'archiver le broutard
+    emit('change', { carcasse: estCarcasse });
   } catch (e) {
     emit('erreur', e.message);
   }
@@ -100,6 +103,7 @@ async function supprimerPesee(id) {
           (carcasse ÷ rendement {{ broutard.rendement_applique }} %).
           Ce poids vif estimé est utilisé pour le calcul du GMQ.
         </div>
+        <button class="bouton-encart" @click="emit('archiver')"><Icone nom="archive" /> Archiver ce broutard</button>
       </div>
     </div>
 
@@ -160,10 +164,16 @@ async function supprimerPesee(id) {
       {{ typePesee === 'carcasse' ? 'Enregistrer le poids de carcasse' : 'Enregistrer la pesée' }}
     </button>
 
-    <div class="zone-suppression">
-      <button class="danger" @click="emit('supprimer', broutard.numero)">
-        <Icone nom="corbeille" /> Supprimer ce broutard et ses pesées
-      </button>
+    <div class="zone-sortie">
+      <h3>Sortie de l'élevage</h3>
+      <p class="aide">
+        Vendu, parti à l'abattoir ou mort ? Archivez-le : il quitte la liste des broutards en cours,
+        mais sa fiche et ses pesées sont gardées.
+      </p>
+      <button class="ghost pleine-largeur" @click="emit('archiver')"><Icone nom="archive" /> Archiver ce broutard</button>
+      <p class="lien-discret">
+        <button class="lien" @click="emit('supprimer', broutard.numero)">Créé par erreur ? Le supprimer</button>
+      </p>
     </div>
   </div>
 

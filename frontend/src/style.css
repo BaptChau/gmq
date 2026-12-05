@@ -1,7 +1,7 @@
 /* Application exploitant (domaine principal) */
 @import './tokens.css';
 
-.container { max-width: 1100px; margin: 0 auto; padding: 0 20px 64px; }
+.container { max-width: 1280px; margin: 0 auto; padding: 0 20px 64px; }
 
 /* ---------- Barre du haut ---------- */
 .barre-app {
@@ -19,8 +19,8 @@ header.intro h1 { margin: 0 0 8px; font-size: 2rem; }
 header.intro .sous-titre { margin: 0; color: var(--muted); font-size: 1.08rem; max-width: 60ch; }
 
 /* ---------- Grille ---------- */
-.grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 24px; align-items: start; }
-@media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+.grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Cartes ---------- */
 .card {
@@ -155,3 +155,154 @@ td.actions { text-align: right; }
 .info-donnees { margin: 14px 0 0; color: var(--muted); font-size: 0.92rem; text-align: center; }
 .liens-site { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; margin: 0; font-size: 0.95rem; }
 .liens-site a { color: var(--muted); }
+
+/* ---------- Onglets En cours / Sortis ---------- */
+.onglets {
+  display: inline-grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+  padding: 4px; margin-bottom: 24px; background: #ecede6; border-radius: 14px;
+}
+.onglets button {
+  min-height: 48px; padding: 8px 22px; border: 0; border-radius: 10px;
+  background: transparent; color: #4a5046; font-size: 1rem;
+}
+.onglets button:hover { background: rgba(255, 255, 255, 0.6); color: var(--text); }
+.onglets button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14); }
+@media (max-width: 860px) { .onglets { display: grid; } }
+
+/* ---------- Liste des broutards (lignes compactes, tableau sur grand écran) ---------- */
+.liste-entete { display: none; }
+.ligne-broutard {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: center;
+  width: 100%; min-height: 56px; margin-bottom: 10px; padding: 12px 16px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font-size: 1rem; font-weight: 400; text-align: left;
+}
+.ligne-broutard:hover { border-color: var(--border-strong); background: var(--surface-alt); color: var(--text); }
+.ligne-broutard.active { border-color: var(--accent); background: var(--accent-soft); }
+.ligne-broutard .c-numero { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ligne-broutard .titre-item { font-size: 1.1rem; font-weight: 700; }
+.ligne-broutard .c-meta { grid-column: 1; font-size: 0.95rem; color: var(--muted); }
+.ligne-broutard .c-meta > span + span::before { content: ' · '; }
+.ligne-broutard .c-meta .c-large { display: none; }
+.ligne-broutard .c-gmq { grid-column: 2; grid-row: 1 / span 2; }
+
+@media (min-width: 1100px) {
+  .liste-entete, .ligne-broutard { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) 140px; }
+  .liste-broutards.sortis .liste-entete,
+  .liste-broutards.sortis .ligne-broutard { grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1.4fr) minmax(0, 0.9fr) minmax(0, 0.8fr) 140px; }
+  .liste-entete {
+    display: grid; column-gap: 12px; padding: 0 17px 8px;
+    font-size: 0.9rem; font-weight: 600; color: var(--muted);
+  }
+  .liste-entete .droite { text-align: right; }
+  .ligne-broutard .c-meta { display: contents; color: var(--text); }
+  .ligne-broutard .c-meta > span + span::before { content: none; }
+  .ligne-broutard .c-meta .c-large { display: inline; }
+  .ligne-broutard .c-meta .lib {
+    position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
+  }
+  .ligne-broutard .c-gmq { grid-column: auto; grid-row: auto; justify-self: end; }
+}
+
+/* Motifs de sortie */
+.type-tag.motif-abattoir { background: #f5efe7; color: #7a4f24; }
+.type-tag.motif-vendu { background: var(--accent-soft); color: var(--accent); }
+.type-tag.motif-mort { background: #ecede6; color: #4a5046; }
+.type-tag.archive { background: #ecede6; color: #4a5046; }
+
+/* ---------- Bilan des sortis ---------- */
+.bilan-entete { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
+.bilan-entete h2 { margin-bottom: 10px; }
+.filtre-annees { display: flex; gap: 6px; flex-wrap: wrap; }
+.filtre-annees .puce {
+  min-height: 44px; padding: 6px 18px; border-radius: 999px;
+  background: var(--surface); color: var(--text); border-color: var(--border-strong); font-size: 1rem;
+}
+.filtre-annees .puce:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.filtre-annees .puce[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.filtre-mere { flex: 0 1 300px; margin-bottom: 0; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.stat { display: flex; flex-direction: column; padding: 14px; border-radius: var(--radius); background: var(--surface-alt); }
+.stat-lib { font-size: 0.92rem; color: var(--muted); }
+.stat-val { font-size: 1.75rem; font-weight: 800; line-height: 1.2; }
+.card .bilan-detail { margin: 12px 0 0; }
+@media (max-width: 560px) {
+  .filtre-mere { flex-basis: 100%; }
+  .stats { gap: 8px; }
+  .stat { padding: 10px; }
+  .stat-lib { font-size: 0.82rem; }
+  .stat-val { font-size: 1.35rem; }
+}
+
+/* ---------- Fiche : sortie de l'élevage ---------- */
+.carcasse-encart .bouton-encart { margin-top: 12px; min-height: 44px; padding: 8px 16px; font-size: 0.98rem; }
+.zone-sortie { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--border); }
+.zone-sortie h3 { margin-top: 0; }
+.lien-discret { margin: 6px 0 0; text-align: center; font-size: 0.95rem; }
+.lien-discret button.lien { min-height: 44px; padding: 8px; color: var(--muted); font-weight: 400; }
+
+.titre-fiche { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.card .titre-fiche h2 { margin: 0; }
+.sortie-encart { padding: 18px; border-radius: var(--radius); margin-bottom: 10px; }
+.sortie-encart .gmq-chiffre { font-size: 1.15rem; font-weight: 800; margin-bottom: 4px; }
+.sortie-encart.motif-abattoir { background: #f5efe7; }
+.sortie-encart.motif-abattoir .gmq-chiffre { color: #5b3d1f; }
+.sortie-encart.motif-vendu { background: var(--accent-soft); }
+.sortie-encart.motif-vendu .gmq-chiffre { color: var(--accent); }
+.sortie-encart.motif-mort { background: #ecede6; }
+.ajout-carcasse { margin-top: 10px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+.ajout-carcasse .exemple { display: block; color: var(--muted); font-size: 0.92rem; margin: -2px 0 8px; }
+.ajout-carcasse-ligne { display: flex; gap: 10px; }
+.fiche-archivee .zone-suppression { margin-top: 18px; }
+
+/* ---------- Fenêtres (dialogues) ---------- */
+.fenetre {
+  width: min(520px, calc(100% - 32px)); max-width: none; max-height: calc(100% - 48px);
+  padding: 0; border: 0; border-radius: var(--radius-lg);
+  background: var(--surface); color: var(--text); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
+}
+.fenetre::backdrop { background: rgba(28, 31, 26, 0.45); }
+.fenetre-contenu { padding: 24px; }
+.fenetre h2 { margin: 0 0 6px; font-size: 1.35rem; }
+.fenetre .aide { margin: 0 0 16px; color: var(--muted); }
+.fenetre-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.fenetre-confirmation { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--good); font-weight: 700; }
+@media (max-width: 860px) {
+  .fenetre { width: 100%; max-height: 90vh; margin: auto 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .fenetre-contenu { padding: 20px 18px 24px; }
+}
+
+.resume { margin: 0 0 16px; padding: 2px 16px; border-radius: var(--radius); background: var(--surface-alt); }
+.resume div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.resume div:last-child { border-bottom: 0; }
+.resume dt { color: var(--muted); }
+.resume dd { margin: 0; font-weight: 700; text-align: right; }
+
+.choix-motif { margin: 0 0 16px; padding: 0; border: 0; }
+.choix-motif legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.option-motif {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; margin: 0 0 8px; padding: 8px 14px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius); font-weight: 600; cursor: pointer;
+}
+.option-motif.choisi { border-color: var(--accent); background: var(--accent-soft); }
+.option-motif input { width: 22px; min-height: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.info-carcasse { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--radius); background: #f5efe7; }
+
+button.bouton-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+button.bouton-danger:hover { background: #8c2f28; border-color: #8c2f28; color: #fff; }
+
+/* ---------- Message en bas d'écran (avec « Annuler ») ---------- */
+.zone-notification { position: fixed; right: 24px; bottom: 24px; z-index: 5; max-width: calc(100% - 48px); }
+.notification {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 8px 8px 18px; border-radius: 14px; background: #1c1f1a; color: #fff;
+  font-size: 1rem; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+.notification button {
+  min-height: 44px; padding: 6px 14px; border: 0; border-radius: 10px; background: transparent; font-size: 1rem;
+}
+.notification .notification-action { color: #b9dcc0; }
+.notification .notification-action:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.notification .notification-fermer { min-width: 44px; padding: 6px; color: #fff; font-size: 1.4rem; }
+.notification .notification-fermer:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+@media (max-width: 860px) { .zone-notification { left: 12px; right: 12px; bottom: 16px; max-width: none; } }
