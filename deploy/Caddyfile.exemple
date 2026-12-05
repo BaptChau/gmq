@@ -1,14 +1,14 @@
 # Blocs à ajouter au Caddyfile du reverse-proxy (stack ~/proxy sur le serveur),
 # en remplaçant mon-domaine.fr par le vrai domaine. Caddy obtient seul les
-# certificats HTTPS ; il conserve l'en-tête Host, ce qui permet à nginx
-# (gmq-frontend) de servir l'application ou le site selon le sous-domaine.
+# certificats HTTPS. Un seul domaine sert le site public et l'espace exploitant
+# (nginx de gmq-frontend, voir frontend/nginx.conf).
 
-# Application
 mon-domaine.fr {
     reverse_proxy gmq-frontend:80
 }
 
-# Site de présentation, public et référencé
+# Ancien sous-domaine du site de présentation : redirection permanente vers le
+# domaine principal, en gardant le chemin (anciens liens et référencement).
 landing.mon-domaine.fr {
-    reverse_proxy gmq-frontend:80
+    redir https://mon-domaine.fr{uri} permanent
 }

@@ -1,5 +1,6 @@
-# ---------- Étape build : compile l'application Vue avec Vite ----------
-FROM node:20-bookworm-slim AS build
+# ---------- Étape build : compile et pré-rend les pages (vite-ssg) ----------
+# vite-ssg (jsdom) demande Node >= 20.19 : on prend la LTS 22
+FROM node:22-bookworm-slim AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -9,10 +10,10 @@ RUN npm run build
 # ---------- Étape runtime : nginx sert les fichiers statiques ----------
 FROM nginx:1.27-alpine AS runtime
 
-# Configuration nginx (SPA + proxy /api vers le backend)
+# Configuration nginx (pages pré-rendues + proxy /api vers le backend)
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# Fichiers compilés
+# Fichiers compilés : une page HTML par route (index.html, gmq.html, mes-broutards.html…) et assets/
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80

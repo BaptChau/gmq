@@ -6,6 +6,7 @@ node_modules/
 # Build / sortie
 dist/
 dist-ssr/
+.vite-ssg-temp/
 build/
 *.local
 
