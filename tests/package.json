@@ -1,0 +1,20 @@
+{
+  "name": "gmq-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tests d'intégration boîte noire (API + E2E) de Suivi GMQ",
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:api && npm run test:e2e",
+    "test:api": "vitest run",
+    "test:e2e": "playwright test",
+    "test:e2e:master": "playwright test --grep-invert @nouvelle-structure"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "vitest": "^3.2.7"
+  }
+}
