@@ -54,10 +54,15 @@ export const api = {
   deleteMere: (id) => req(`/meres/${id}`, { method: 'DELETE' }),
 
   // Broutards
-  listBroutards: () => req('/broutards'),
+  // statut : 'en_cours', 'sortis' ou 'tous'
+  listBroutards: (statut = 'tous') => req(`/broutards?statut=${statut}`),
   getBroutard: (numero) => req(`/broutards/${numero}`),
   createBroutard: (data) => req('/broutards', { method: 'POST', body: JSON.stringify(data) }),
   deleteBroutard: (numero) => req(`/broutards/${numero}`, { method: 'DELETE' }),
+
+  // Sortie de l'élevage : archiver (motif, date, poids?, cause?) ou restaurer
+  archiverBroutard: (numero, data) => req(`/broutards/${numero}/sortie`, { method: 'POST', body: JSON.stringify(data) }),
+  restaurerBroutard: (numero) => req(`/broutards/${numero}/sortie`, { method: 'DELETE' }),
 
   // Pesées
   addPesee: (numero, data) => req(`/broutards/${numero}/pesees`, { method: 'POST', body: JSON.stringify(data) }),

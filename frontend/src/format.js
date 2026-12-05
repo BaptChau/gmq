@@ -24,3 +24,29 @@ export function dateLisible(iso) {
 export function nombre(n, decimales = 0) {
   return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: decimales }).format(n);
 }
+
+// Motifs de sortie de l'élevage (archivage)
+export const MOTIFS_SORTIE = {
+  abattoir: { court: 'Abattoir', long: "Parti à l'abattoir" },
+  vendu: { court: 'Vendu', long: 'Vendu sur pied' },
+  mort: { court: 'Mort', long: 'Mort' },
+};
+
+// Date du jour au format ISO 'YYYY-MM-DD'
+export function aujourdhui() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// Nombre de jours entre deux dates ISO
+export function joursEntre(debut, fin) {
+  const jour = (iso) => {
+    const [a, m, j] = iso.split('-').map(Number);
+    return Date.UTC(a, m - 1, j) / 86400000;
+  };
+  return jour(fin) - jour(debut);
+}
+
+// Dernière pesée de carcasse d'un broutard (pesées triées par date), ou null
+export function derniereCarcasse(pesees = []) {
+  return [...pesees].reverse().find((p) => p.type === 'carcasse') || null;
+}

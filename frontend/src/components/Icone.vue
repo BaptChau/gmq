@@ -18,6 +18,8 @@ const TRACES = {
   liste: ['M9 6h12', 'M9 12h12', 'M9 18h12', 'M4 6h.01', 'M4 12h.01', 'M4 18h.01'],
   drapeau: ['M5 21V4', 'M5 4h12l-2.5 4L17 12H5'],
   flecheGauche: ['M19 12H5', 'M11 18l-6-6 6-6'],
+  archive: ['M3 4h18v4H3z', 'M5 8v12h14V8', 'M10 12h4'],
+  restaurer: ['M3 12a9 9 0 1 0 3-6.7', 'M3 4v5h5'],
 };
 </script>
 
