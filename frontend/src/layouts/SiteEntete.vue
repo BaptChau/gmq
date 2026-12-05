@@ -1,12 +1,14 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 import { getToken } from '../api.js';
+import { tarifsVisibles, chargerTarifs } from '../tarifs.js';
 
-// Le HTML pré-rendu montre toujours la version « déconnectée » ; la session (stockée dans
-// le navigateur) n'est lue qu'après l'hydratation, pour que le HTML corresponde.
+// Le HTML pré-rendu montre toujours la version « déconnectée », sans lien « Tarifs » ; la session (stockée dans
+// le navigateur) et l'état des tarifs (API) ne sont lus qu'après l'hydratation, pour que le HTML corresponde.
 const connecte = ref(false);
 onMounted(() => {
   connecte.value = Boolean(getToken());
+  chargerTarifs();
 });
 </script>
 
@@ -21,6 +23,7 @@ onMounted(() => {
         <div class="nav nav-liens">
           <RouterLink to="/fonctionnement">Comment ça marche</RouterLink>
           <RouterLink to="/gmq">Le GMQ expliqué</RouterLink>
+          <RouterLink v-if="tarifsVisibles" to="/tarifs">Tarifs</RouterLink>
         </div>
         <div class="nav-actions">
           <RouterLink v-if="connecte" class="btn ghost" to="/mes-broutards">Mon espace</RouterLink>

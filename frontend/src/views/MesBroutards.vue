@@ -347,7 +347,11 @@ onMounted(async () => {
       </header>
 
       <p v-if="lectureSeule" class="bandeau info" role="status">
-        <Icone nom="cadenas" /> <span><strong>Lecture seule</strong> {{ MESSAGE_LECTURE_SEULE }}</span>
+        <Icone nom="cadenas" />
+        <span>
+          <strong>Lecture seule</strong> {{ MESSAGE_LECTURE_SEULE }}
+          <RouterLink class="lien-formules" to="/tarifs">Voir les formules</RouterLink>
+        </span>
       </p>
 
       <div ref="bandeauErreur">

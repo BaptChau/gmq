@@ -1,3 +1,9 @@
+<script setup>
+// « Tarifs » et « Conditions de vente » n'apparaissent qu'une fois les tarifs publiés (lus après l'hydratation,
+// voir SiteEntete.vue qui lance le chargement).
+import { tarifsVisibles } from '../tarifs.js';
+</script>
+
 <template>
   <footer class="pied">
     <div class="page">
@@ -11,9 +17,11 @@
       <nav aria-label="Liens du pied de page">
         <RouterLink to="/fonctionnement">Comment ça marche</RouterLink>
         <RouterLink to="/gmq">Le GMQ expliqué</RouterLink>
+        <RouterLink v-if="tarifsVisibles" to="/tarifs">Tarifs</RouterLink>
         <RouterLink to="/connexion">Se connecter</RouterLink>
         <RouterLink to="/mentions-legales">Mentions légales</RouterLink>
         <RouterLink to="/confidentialite">Confidentialité</RouterLink>
+        <RouterLink v-if="tarifsVisibles" to="/conditions-de-vente">Conditions de vente</RouterLink>
       </nav>
     </div>
   </footer>
