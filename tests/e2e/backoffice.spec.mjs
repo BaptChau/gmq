@@ -123,8 +123,8 @@ test.describe('app : mot de passe oublié', () => {
     await action(page, 'Mot de passe oublié ?').click();
     await expect(page).toHaveURL(/\/mot-de-passe-oublie/);
     await page.getByLabel(/email/i).fill(e.email);
-    await page.getByRole('button').filter({ hasText: /envoyer|recevoir|lien|valider/i }).first().click();
-    await expect(page.getByText(new RegExp(`email|${e.email}`, 'i')).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Recevoir le lien' }).click();
+    await expect(page.getByRole('heading', { name: 'Vérifiez vos emails' })).toBeVisible();
     if (estTelephone(testInfo)) await verifierPasDeDebordement(page, 'mot de passe oublié');
 
     const mail = await attendreEmail(e.email, (m) => /jeton=/.test(`${m.text} ${m.html}`));
@@ -133,7 +133,8 @@ test.describe('app : mot de passe oublié', () => {
     const champs = page.locator('input[type="password"]');
     await expect(champs.first()).toBeVisible();
     for (let i = 0; i < (await champs.count()); i++) await champs.nth(i).fill(nouveau);
-    await page.getByRole('button').filter({ hasText: /enregistrer|valider|changer|confirmer/i }).first().click();
+    await page.getByRole('button', { name: 'Enregistrer le mot de passe' }).click();
+    await expect(page.getByRole('heading', { name: 'Mot de passe modifié' })).toBeVisible();
     await expect.poll(async () => (await connexionApi(e.email, nouveau)).status).toBe(200);
 
     await seConnecter(page, { email: e.email, mot_de_passe: nouveau });
@@ -156,7 +157,8 @@ test.describe('app : inscription en attente et lecture seule', () => {
     await page.getByLabel('Adresse email').fill(`e2e-attente-${Date.now()}@exemple.fr`);
     await page.getByLabel('Mot de passe').fill('motdepasse-e2e');
     await page.getByRole('button', { name: 'Créer mon compte' }).click();
-    await expect(page.getByText(/en cours de validation/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Compte en cours de validation' })).toBeVisible();
+    await expect(page.getByText("Votre compte est en cours de validation. Vous recevrez un email dès qu'il sera prêt.")).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Mes broutards' })).toHaveCount(0);
   });
 
@@ -169,7 +171,8 @@ test.describe('app : inscription en attente et lecture seule', () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     try {
       await seConnecter(page, e);
-      await expect(page.getByText(/abonnement a pris fin|lecture seule/i).first()).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Lecture seule' })).toBeVisible();
+      await expect(page.getByText(/vos données restent consultables/).first()).toBeVisible();
       await expect(page.getByRole('button', { name: 'Ajouter ce broutard' })).toBeDisabled();
       if (estTelephone(testInfo)) await verifierPasDeDebordement(page, 'mode lecture seule');
     } finally {
