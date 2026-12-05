@@ -59,7 +59,7 @@ input::placeholder { color: #9aa093; }
 .row { display: flex; gap: 14px; flex-wrap: wrap; }
 .row > * { flex: 1; min-width: 150px; }
 
-button.pleine-largeur { width: 100%; }
+button.pleine-largeur, .btn.pleine-largeur { width: 100%; }
 
 /* ---------- Listes ---------- */
 .list-item {
@@ -137,6 +137,31 @@ td.actions { text-align: right; }
 .bandeau .icone { margin-top: 0.2em; }
 .bandeau.erreur { background: var(--danger-soft); color: var(--danger); }
 .bandeau.succes { background: var(--good-soft); color: var(--good); }
+.bandeau.info { background: var(--surface-alt); color: var(--text); font-weight: 400; }
+.bandeau.info strong { display: block; }
+
+/* Erreur de l'API avec son code d'incident (components/BandeauErreur.vue) */
+.incident {
+  padding: 14px 16px; margin-bottom: 18px; border-radius: 14px;
+  background: var(--danger-soft); border: 1px solid #eec3c1;
+}
+.incident-tete { display: flex; gap: 10px; align-items: flex-start; }
+.incident-icone { width: 22px; height: 22px; margin-top: 2px; color: var(--danger); }
+.incident-titre { font-weight: 700; color: var(--danger); }
+.incident-texte { font-size: 0.94rem; margin-top: 4px; }
+.incident-code {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 12px; padding: 8px 8px 8px 14px; background: var(--surface); border-radius: 10px;
+}
+.incident-valeur {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.25rem; font-weight: 700; letter-spacing: 0.06em; user-select: all;
+}
+.incident-code button { min-height: 44px; padding: 0 14px; font-size: 0.94rem; }
+
+/* Saisies désactivées en lecture seule (abonnement terminé) */
+fieldset.saisie { margin: 0; padding: 0; border: 0; min-width: 0; }
+fieldset.saisie:disabled { opacity: 0.6; }
 
 .empty {
   color: var(--muted); font-size: 1.02rem; text-align: center;
@@ -156,6 +181,8 @@ td.actions { text-align: right; }
 .login-titre { margin: 0 0 6px; font-size: 1.6rem; }
 .login-card .aide { margin-bottom: 24px; }
 .bascule { text-align: center; margin: 20px 0 0; color: var(--muted); }
+.lien-mdp { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; font-size: 0.95rem; }
+.login-card .bandeau.succes { font-weight: 400; }
 .info-donnees { margin: 14px 0 0; color: var(--muted); font-size: 0.92rem; text-align: center; }
 
 /* ---------- Onglets En cours / Sortis ---------- */
