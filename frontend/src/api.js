@@ -1,4 +1,6 @@
 // Petit client HTTP pour l'API GMQ
+import { appeler } from './erreurs.js';
+
 const BASE = '/api';
 const CLE_JETON = 'gmq_token';
 
@@ -29,26 +31,33 @@ export function onSessionExpiree(fn) {
   surSessionExpiree = fn;
 }
 
+// Erreurs : ErreurApi (message, statut HTTP, code d'incident, corps JSON), voir erreurs.js
 async function req(url, options = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(BASE + url, { ...options, headers });
-  if (res.status === 401 && token) {
-    setToken(null);
-    surSessionExpiree();
+  try {
+    const res = await appeler(BASE + url, { ...options, headers });
+    return res.status === 204 ? null : res.json();
+  } catch (e) {
+    if (e.statut === 401 && token) {
+      setToken(null);
+      surSessionExpiree();
+    }
+    throw e;
   }
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `Erreur ${res.status}`);
-  }
-  return res.status === 204 ? null : res.json();
 }
 
 export const api = {
   // Authentification
+  // register : 201 { statut: 'en_attente', message } sans jeton si les inscriptions sont validées par un admin
   register: (data) => req('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
+  // login : 403 { statut: 'en_attente' | 'gele', error, code } si le compte n'est pas utilisable
   login: (data) => req('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
+  // me : { …, statut, acces: 'complet' | 'lecture_seule' | 'bloque', abonnement }
   me: () => req('/auth/me'),
+  motDePasseOublie: (email) => req('/auth/mot-de-passe-oublie', { method: 'POST', body: JSON.stringify({ email }) }),
+  nouveauMotDePasse: (jeton, mot_de_passe) =>
+    req('/auth/nouveau-mot-de-passe', { method: 'POST', body: JSON.stringify({ jeton, mot_de_passe }) }),
 
   // Configuration (valeurs de rendement pour le sélecteur)
   getConfig: () => req('/config'),

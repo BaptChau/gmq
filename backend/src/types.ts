@@ -6,12 +6,21 @@ export type MotifSortie = 'abattoir' | 'vendu' | 'mort';
 /** Type d'une pesée : sur pied ou poids de carcasse (sortie d'abattoir). */
 export type TypePesee = 'vif' | 'carcasse';
 
+/** Statut d'un compte exploitant. */
+export type StatutCompte = 'en_attente' | 'actif' | 'gele';
+
 /** Ligne de la table `exploitants`. */
 export interface Exploitant {
   id: number;
   email: string;
   mot_de_passe: string | null; // hash bcrypt ; NULL => compte non connectable
   nom: string | null;
+  statut: StatutCompte;
+  statut_motif: string | null;
+  statut_maj_le: string | null;
+  jeton_version: number;
+  derniere_connexion: string | null;
+  derniere_connexion_appareil: string | null;
   cree_le: string;
 }
 
@@ -22,10 +31,113 @@ export interface ExploitantPublic {
   nom: string | null;
 }
 
-/** Contenu du jeton JWT, attaché à `req.exploitant` par le middleware d'authentification. */
+/** Contenu du jeton JWT d'un exploitant (`v` : version de session, absente = 0). */
 export interface JetonExploitant extends ExploitantPublic {
+  v?: number;
+  role?: string;
   iat?: number;
   exp?: number;
+}
+
+/** Exploitant connecté, relu en base à chaque requête (attaché à `req.exploitant`). */
+export interface ExploitantConnecte extends ExploitantPublic {
+  statut: StatutCompte;
+  jeton_version: number;
+}
+
+/** Ligne de la table `admins`. */
+export interface Admin {
+  id: number;
+  identifiant: string;
+  nom: string | null;
+  totp_secret: string | null;
+  totp_dernier_pas: number;
+  totp_secret_attente: string | null;
+  activation_hash: string | null;
+  activation_expire: string | null;
+  jeton_version: number;
+  cree_le: string;
+}
+
+/** Admin tel qu'exposé par l'API. */
+export interface AdminPublic {
+  id: number;
+  identifiant: string;
+  nom: string | null;
+}
+
+export type StatutAbonnement = 'essai' | 'actif' | 'impaye' | 'annule' | 'expire';
+export type CodeFormule = 'gratuit' | 'standard' | 'pro';
+
+/** Ligne de la table `abonnements` (offert : 0/1 en base). */
+export interface AbonnementLigne {
+  exploitant_id: number;
+  formule: CodeFormule;
+  statut: StatutAbonnement;
+  debut: string | null;
+  fin: string | null;
+  fournisseur: string | null;
+  fournisseur_client_id: string | null;
+  fournisseur_abonnement_id: string | null;
+  notes: string | null;
+  offert: number;
+  maj_le: string;
+}
+
+/** Abonnement exposé par l'API. */
+export interface Abonnement {
+  formule: CodeFormule;
+  statut: StatutAbonnement;
+  debut: string | null;
+  fin: string | null;
+  notes: string | null;
+  offert: boolean;
+}
+
+/** Accès d'un exploitant à l'application selon l'état des abonnements. */
+export type Acces = 'complet' | 'lecture_seule' | 'bloque';
+
+/** État des abonnements : `actif` = programmé et date atteinte (calculé). */
+export type EtatAbonnements = 'gratuit' | 'programme' | 'actif';
+
+/** Réglages globaux des abonnements. */
+export interface ReglagesAbonnements {
+  etat: EtatAbonnements;
+  date_activation: string | null;
+  essai_jours: number;
+  nouveaux: 'essai' | 'gratuit';
+  sans_abonnement: 'lecture_seule' | 'bloque';
+  prevenir_email: boolean;
+}
+
+/** Formule d'abonnement. */
+export interface Formule {
+  code: CodeFormule;
+  libelle: string;
+  prix_annuel_centimes: number | null;
+  limite: number | null;
+  proposee: boolean;
+}
+
+export type NiveauLog = 'info' | 'alerte' | 'erreur';
+export type TypeLog = 'requete' | 'serveur' | 'evenement' | 'navigateur';
+
+/** Entrée de logs.db. */
+export interface EntreeLog {
+  id: number;
+  ts: string;
+  niveau: NiveauLog;
+  type: TypeLog;
+  code: string | null;
+  exploitant_id: number | null;
+  methode: string | null;
+  route: string | null;
+  statut: number | null;
+  duree_ms: number | null;
+  titre: string | null;
+  message: string | null;
+  trace: string | null;
+  details: string | null; // JSON
 }
 
 /** Ligne de la table `meres`. */
@@ -137,7 +249,13 @@ declare global {
   namespace Express {
     interface Request {
       /** Exploitant connecté (posé par le middleware `authRequis`). */
-      exploitant?: JetonExploitant;
+      exploitant?: ExploitantConnecte;
+      /** Admin connecté (posé par `adminRequis` / `enrolementRequis`). */
+      admin?: Admin;
+      /** Code d'incident de la requête (XXXX-XX), aussi renvoyé dans X-Request-Id. */
+      codeRequete?: string;
+      /** Début de traitement (ms), pour la durée journalisée. */
+      debutRequete?: number;
     }
   }
 }

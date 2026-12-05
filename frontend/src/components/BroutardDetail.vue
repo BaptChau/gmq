@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue';
 import { api } from '../api.js';
 import Icone from './Icone.vue';
+import { lectureSeule } from '../session.js';
 import { niveauCroissance, dateLisible, nombre } from '../format.js';
 
 const props = defineProps({ broutard: Object });
@@ -45,7 +46,7 @@ async function ajouterPesee() {
     // Après un poids de carcasse, le parent propose d'archiver le broutard
     emit('change', { carcasse: estCarcasse });
   } catch (e) {
-    emit('erreur', e.message);
+    emit('erreur', e, "La pesée n'a pas été enregistrée.");
   }
 }
 
@@ -56,7 +57,7 @@ async function supprimerPesee(id) {
     montrerSucces('Pesée supprimée.');
     emit('change');
   } catch (e) {
-    emit('erreur', e.message);
+    emit('erreur', e, "La pesée n'a pas été supprimée.");
   }
 }
 </script>
@@ -103,7 +104,7 @@ async function supprimerPesee(id) {
           (carcasse ÷ rendement {{ broutard.rendement_applique }} %).
           Ce poids vif estimé est utilisé pour le calcul du GMQ.
         </div>
-        <button class="bouton-encart" @click="emit('archiver')"><Icone nom="archive" /> Archiver ce broutard</button>
+        <button class="bouton-encart" :disabled="lectureSeule" @click="emit('archiver')"><Icone nom="archive" /> Archiver ce broutard</button>
       </div>
     </div>
 
@@ -126,7 +127,7 @@ async function supprimerPesee(id) {
               <span v-if="p.type === 'carcasse'" class="estime">(estimé)</span>
             </td>
             <td class="actions">
-              <button class="danger" :aria-label="`Supprimer la pesée du ${dateLisible(p.date)}`" @click="supprimerPesee(p.id)">
+              <button class="danger" :disabled="lectureSeule" :aria-label="`Supprimer la pesée du ${dateLisible(p.date)}`" @click="supprimerPesee(p.id)">
                 <Icone nom="corbeille" /> Supprimer
               </button>
             </td>
@@ -141,6 +142,7 @@ async function supprimerPesee(id) {
     </p>
 
     <h3>Ajouter une pesée</h3>
+    <fieldset class="saisie" :disabled="lectureSeule">
     <div class="champ">
       <label for="bd-type">Type de pesée</label>
       <select id="bd-type" v-model="typePesee">
@@ -175,6 +177,7 @@ async function supprimerPesee(id) {
         <button class="lien" @click="emit('supprimer', broutard.numero)">Créé par erreur ? Le supprimer</button>
       </p>
     </div>
+    </fieldset>
   </div>
 
   <div class="card" v-else>

@@ -4,6 +4,7 @@
 import { ref, computed } from 'vue';
 import { api } from '../api.js';
 import Icone from './Icone.vue';
+import { lectureSeule } from '../session.js';
 import { niveauCroissance, dateLisible, nombre, joursEntre, MOTIFS_SORTIE } from '../format.js';
 
 const props = defineProps({ broutard: Object });
@@ -35,7 +36,7 @@ async function ajouterCarcasse() {
     poidsCarcasse.value = '';
     emit('change');
   } catch (e) {
-    emit('erreur', e.message);
+    emit('erreur', e, "Le poids de carcasse n'a pas été ajouté.");
   }
 }
 </script>
@@ -85,8 +86,8 @@ async function ajouterCarcasse() {
         <label for="fa-carcasse">Poids de carcasse (kg)</label>
         <span class="exemple">Le ticket d'abattoir est arrivé ? Ajoutez le poids pour compléter le bilan.</span>
         <div class="ajout-carcasse-ligne">
-          <input id="fa-carcasse" v-model="poidsCarcasse" type="number" step="0.1" inputmode="decimal" placeholder="Exemple : 320" />
-          <button @click="ajouterCarcasse"><Icone nom="plus" /> Ajouter</button>
+          <input id="fa-carcasse" :disabled="lectureSeule" v-model="poidsCarcasse" type="number" step="0.1" inputmode="decimal" placeholder="Exemple : 320" />
+          <button :disabled="lectureSeule" @click="ajouterCarcasse"><Icone nom="plus" /> Ajouter</button>
         </div>
       </div>
 
@@ -121,11 +122,11 @@ async function ajouterCarcasse() {
     <div class="card">
       <h2>Archivé par erreur ?</h2>
       <p class="aide">Remettez-le dans les broutards en cours, avec toutes ses pesées.</p>
-      <button class="ghost pleine-largeur" @click="emit('restaurer')">
+      <button class="ghost pleine-largeur" :disabled="lectureSeule" @click="emit('restaurer')">
         <Icone nom="restaurer" /> Remettre dans les en cours
       </button>
       <div class="zone-suppression">
-        <button class="danger" @click="emit('supprimer', broutard.numero)">
+        <button class="danger" :disabled="lectureSeule" @click="emit('supprimer', broutard.numero)">
           <Icone nom="corbeille" /> Supprimer définitivement
         </button>
       </div>

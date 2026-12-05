@@ -7,6 +7,16 @@ mon-domaine.fr {
     reverse_proxy gmq-frontend:80
 }
 
+# Back-office (équipe GMQ seulement). Même conteneur : nginx sert admin.html
+# pour backof.*. Connexion avec code à 6 chiffres (double authentification).
+# Pour limiter l'accès à quelques adresses IP, décommenter les deux lignes
+# @interdit / respond et remplacer les adresses par les vôtres.
+backof.mon-domaine.fr {
+    # @interdit not remote_ip 203.0.113.10 198.51.100.0/24
+    # respond @interdit 403
+    reverse_proxy gmq-frontend:80
+}
+
 # Ancien sous-domaine du site de présentation : redirection permanente vers le
 # domaine principal, en gardant le chemin (anciens liens et référencement).
 landing.mon-domaine.fr {

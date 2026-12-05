@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { api } from '../api.js';
 import Icone from './Icone.vue';
+import { lectureSeule } from '../session.js';
 
 const props = defineProps({ meres: Array });
 const emit = defineEmits(['change', 'erreur']);
@@ -28,7 +29,7 @@ async function creer() {
     montrerSucces('Mère ajoutée.');
     emit('change');
   } catch (e) {
-    emit('erreur', e.message);
+    emit('erreur', e, "La mère n'a pas été ajoutée.");
   }
 }
 
@@ -39,7 +40,7 @@ async function supprimer(id) {
     montrerSucces('Mère supprimée.');
     emit('change');
   } catch (e) {
-    emit('erreur', e.message);
+    emit('erreur', e, "La mère n'a pas été supprimée.");
   }
 }
 </script>
@@ -53,6 +54,7 @@ async function supprimer(id) {
 
     <p v-if="succes" class="bandeau succes" role="status"><Icone nom="valide" /> {{ succes }}</p>
 
+    <fieldset class="saisie" :disabled="lectureSeule">
     <div class="row">
       <div class="champ">
         <label for="mm-numero">Numéro de la mère</label>
@@ -64,6 +66,7 @@ async function supprimer(id) {
       </div>
     </div>
     <button class="pleine-largeur ghost" @click="creer"><Icone nom="plus" /> Ajouter cette mère</button>
+    </fieldset>
 
     <div class="mt">
       <p v-if="!meres.length" class="empty">
@@ -74,7 +77,7 @@ async function supprimer(id) {
           <span class="titre-item">{{ m.numero }}</span>
           <span class="meta" v-if="m.nom"> · {{ m.nom }}</span>
         </div>
-        <button class="danger" :aria-label="`Supprimer la mère ${m.numero}`" @click="supprimer(m.id)">
+        <button class="danger" :disabled="lectureSeule" :aria-label="`Supprimer la mère ${m.numero}`" @click="supprimer(m.id)">
           <Icone nom="corbeille" /> Supprimer
         </button>
       </div>
