@@ -2,30 +2,36 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import type { MotifSortie, PointPesee, ResultatGmq, TypePesee } from './types.js';
 
+// `src/` (tsx) comme `dist/` (compilé) sont au même niveau : schema.sql et gmq.db sont à côté.
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DB_PATH = process.env.DB_PATH || join(__dirname, '..', 'gmq.db');
+const SCHEMA_PATH = join(__dirname, '..', 'schema.sql');
 
 // Rendement carcasse par défaut (%) utilisé quand un broutard n'en a pas de propre.
 // Configurable via la variable d'environnement RENDEMENT_DEFAULT.
-export const RENDEMENT_DEFAUT = Number(process.env.RENDEMENT_DEFAULT) || 58;
+export const RENDEMENT_DEFAUT: number = Number(process.env.RENDEMENT_DEFAULT) || 58;
 
 // Valeurs de rendement proposées dans l'interface (sélecteur).
-export const RENDEMENTS_AUTORISES = [55, 58, 60];
+export const RENDEMENTS_AUTORISES: readonly number[] = [55, 58, 60];
 
-const db = new Database(DB_PATH);
+const db: Database.Database = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
 // --- Migrations légères pour les bases déjà existantes ---
-function tableExiste(table) {
+function tableExiste(table: string): boolean {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
 }
-function colonneExiste(table, column) {
-  return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+function colonneExiste(table: string, column: string): boolean {
+  return db
+    .prepare<[], { name: string }>(`PRAGMA table_info(${table})`)
+    .all()
+    .some((c) => c.name === column);
 }
 // Ajoute une colonne si elle n'existe pas encore (ALTER TABLE idempotent).
-function ensureColumn(table, column, definition) {
+function ensureColumn(table: string, column: string, definition: string): void {
   if (tableExiste(table) && !colonneExiste(table, column))
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
@@ -37,7 +43,7 @@ export const EMAIL_ANCIENNES_DONNEES = '__anciennes-donnees__';
 
 // Passage au multi-exploitant : les anciennes tables (sans exploitant_id) sont
 // reconstruites, et les données existantes rattachées à un compte provisoire
-// qui sera réclamé à l'inscription (voir server.js, /api/auth/register).
+// qui sera réclamé à l'inscription (voir app.ts, /api/auth/register).
 const migrationMultiExploitant = tableExiste('broutards') && !colonneExiste('broutards', 'exploitant_id');
 if (migrationMultiExploitant) {
   db.pragma('foreign_keys = OFF');
@@ -50,9 +56,13 @@ if (migrationMultiExploitant) {
       DROP INDEX IF EXISTS idx_pesees_date;
       DROP INDEX IF EXISTS idx_broutards_mere;
     `);
-    db.exec(readFileSync(join(__dirname, '..', 'schema.sql'), 'utf-8'));
+    db.exec(readFileSync(SCHEMA_PATH, 'utf-8'));
     const aDesDonnees =
-      db.prepare('SELECT (SELECT COUNT(*) FROM meres_old) + (SELECT COUNT(*) FROM broutards_old) AS n').get().n > 0;
+      db
+        .prepare<[], { n: number }>(
+          'SELECT (SELECT COUNT(*) FROM meres_old) + (SELECT COUNT(*) FROM broutards_old) AS n'
+        )
+        .get()!.n > 0;
     if (aDesDonnees) {
       const id = db
         .prepare('INSERT INTO exploitants (email, mot_de_passe, nom) VALUES (?, NULL, NULL)')
@@ -73,9 +83,9 @@ if (migrationMultiExploitant) {
 }
 
 // Initialise le schéma au démarrage (bases neuves)
-db.exec(readFileSync(join(__dirname, '..', 'schema.sql'), 'utf-8'));
+db.exec(readFileSync(SCHEMA_PATH, 'utf-8'));
 // Sortie de l'élevage (archivage) : sortie_date NULL => broutard en cours
-export const MOTIFS_SORTIE = ['abattoir', 'vendu', 'mort'];
+export const MOTIFS_SORTIE: readonly MotifSortie[] = ['abattoir', 'vendu', 'mort'];
 ensureColumn('broutards', 'sortie_date', 'TEXT');
 ensureColumn('broutards', 'sortie_motif', "TEXT CHECK (sortie_motif IN ('abattoir', 'vendu', 'mort'))");
 ensureColumn('broutards', 'sortie_cause', 'TEXT');
@@ -88,13 +98,12 @@ db.exec(`
 /**
  * Rendement carcasse (%) applicable à un broutard : le sien s'il est défini,
  * sinon le défaut global.
- * @param {number} exploitantId
- * @param {string} numero
- * @returns {number}
  */
-export function rendementDuBroutard(exploitantId, numero) {
+export function rendementDuBroutard(exploitantId: number, numero: string): number {
   const row = db
-    .prepare('SELECT rendement FROM broutards WHERE exploitant_id = ? AND numero = ?')
+    .prepare<[number, string], { rendement: number | null }>(
+      'SELECT rendement FROM broutards WHERE exploitant_id = ? AND numero = ?'
+    )
     .get(exploitantId, numero);
   return row && row.rendement != null ? row.rendement : RENDEMENT_DEFAUT;
 }
@@ -102,11 +111,8 @@ export function rendementDuBroutard(exploitantId, numero) {
 /**
  * Convertit un poids de carcasse en poids vif estimé.
  * poids_vif = poids_carcasse / (rendement / 100)
- * @param {number} poidsCarcasse
- * @param {number} rendementPct
- * @returns {number}
  */
-export function carcasseVersVif(poidsCarcasse, rendementPct) {
+export function carcasseVersVif(poidsCarcasse: number, rendementPct: number): number {
   return poidsCarcasse / (rendementPct / 100);
 }
 
@@ -115,13 +121,11 @@ export function carcasseVersVif(poidsCarcasse, rendementPct) {
  * Les pesées de type 'carcasse' sont converties en poids vif estimé avant le calcul,
  * pour rester comparables aux pesées sur pied.
  * GMQ = (dernier poids vif - premier poids vif) / nombre de jours, exprimé en g/jour.
- * Retourne null si moins de 2 pesées ou si l'intervalle est nul.
- * @param {number} exploitantId
- * @param {string} numero
+ * gmq_g_jour vaut null si moins de 2 pesées ou si l'intervalle est nul.
  */
-export function calculerGmq(exploitantId, numero) {
+export function calculerGmq(exploitantId: number, numero: string): ResultatGmq {
   const pesees = db
-    .prepare(
+    .prepare<[number, string], { date: string; poids: number; type: TypePesee }>(
       'SELECT date, poids, type FROM pesees WHERE exploitant_id = ? AND broutard_numero = ? ORDER BY date ASC, id ASC'
     )
     .all(exploitantId, numero);
@@ -129,7 +133,7 @@ export function calculerGmq(exploitantId, numero) {
   const rendement = rendementDuBroutard(exploitantId, numero);
 
   // Point de mesure avec poids vif (converti si carcasse)
-  const points = pesees.map((p) => ({
+  const points: PointPesee[] = pesees.map((p) => ({
     date: p.date,
     poids: p.poids,
     type: p.type,
@@ -149,11 +153,11 @@ export function calculerGmq(exploitantId, numero) {
     dernier: points[points.length - 1] || null,
   };
 
-  if (points.length < 2) return { ...base, gmq_g_jour: null };
-
   const premier = points[0];
   const dernier = points[points.length - 1];
-  const jours = (new Date(dernier.date) - new Date(premier.date)) / (1000 * 60 * 60 * 24);
+  if (points.length < 2 || !premier || !dernier) return { ...base, gmq_g_jour: null };
+
+  const jours = (new Date(dernier.date).getTime() - new Date(premier.date).getTime()) / (1000 * 60 * 60 * 24);
   if (jours <= 0) return { ...base, gmq_g_jour: null };
 
   const gainKg = dernier.poids_vif - premier.poids_vif;
