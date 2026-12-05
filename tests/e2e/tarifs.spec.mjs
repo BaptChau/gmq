@@ -10,25 +10,30 @@ const dansNJours = (n) => new Date(Date.now() + n * 86_400_000).toISOString().sl
 // Date d'activation future qui ne tombe pas un 1er du mois (« 1er » ou « 1 » selon le format)
 const DATE_PROGRAMME = new Date(Date.now() + 20 * 86_400_000).getUTCDate() === 1 ? dansNJours(21) : dansNJours(20);
 
-/** « 25 décembre » (jour + mois en toutes lettres) pour une date AAAA-MM-JJ. */
+const FAQ_ACTIVATION = "J'utilise déjà l'application gratuitement. Qu'est-ce qui change ?";
+const FAQ_FIN_ESSAI = "Que se passe-t-il à la fin de l'essai ?";
+
+/** « 25 décembre 2026 » (« 1er » le premier du mois) pour une date AAAA-MM-JJ. */
 function dateFr(iso) {
   const d = new Date(`${iso}T12:00:00Z`);
   const mois = d.toLocaleDateString('fr-FR', { month: 'long', timeZone: 'UTC' });
-  return new RegExp(`\\b${d.getUTCDate()}(er)?\\s+${mois}`, 'i');
+  const jour = d.getUTCDate() === 1 ? '1er' : String(d.getUTCDate());
+  return `${jour} ${mois} ${d.getUTCFullYear()}`;
 }
+const question = (page, q) => page.locator('summary').filter({ hasText: q });
 
 let admin;
 let libelles; // { gratuit, standard, pro } lus sur l'API admin
 
 /**
- * Formules de test : gratuit limité à 3 broutards, standard 120 € HT/an sans limite (conseillée),
+ * Formules de test : gratuit limité à 3 broutards, standard 99 € HT/an sans limite (conseillée),
  * pro sans prix et limité à 40 broutards. `proPropose` : pro proposée ou non.
  */
 async function reglerFormules({ proPropose = true } = {}) {
   const { formules } = (await admin.get('/api/admin/abonnements/formules')).body;
   const valeurs = {
     gratuit: { prix_annuel_centimes: 0, limite: 3, proposee: true },
-    standard: { prix_annuel_centimes: 12000, limite: null, proposee: true },
+    standard: { prix_annuel_centimes: 9900, limite: null, proposee: true },
     pro: { prix_annuel_centimes: null, limite: 40, proposee: proPropose },
   };
   const r = await admin.put('/api/admin/abonnements/formules', { formules: formules.map((f) => ({ ...f, ...valeurs[f.code] })) });
@@ -90,14 +95,22 @@ test.describe('@nouvelle-structure page tarifs', () => {
     expect(r.status()).toBe(200);
     expect(r.headers()['content-type']).toContain('text/html');
     const html = await r.text();
-    expect(html).toMatch(/<h1[\s>]/i);
+    expect(html).toMatch(/<h1[^>]*>\s*Tarifs\s*<\/h1>/i);
+    expect(html).toContain('Chargement des tarifs…');
+    // Rien qui dépende de l'API dans le HTML pré-rendu (prix, message gratuit, lien d'en-tête)
+    expect(html).not.toContain('/ an HT');
+    expect(html).not.toContain('Gratuit pour le moment.');
+    expect(html).not.toMatch(/<header[\s\S]*href="\/tarifs"[\s\S]*<\/header>/);
     expect(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim()).toBeTruthy();
   });
 
   test('état gratuit : message « pas encore publiés », noindex, ni lien Tarifs ni Conditions de vente', async ({ page }, testInfo) => {
     await reglerEtat('gratuit');
     const problemes = await ouvrirTarifs(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'Gratuit pour le moment.' })).toBeVisible();
     await expect(page.getByText(MSG_NON_PUBLIES)).toBeVisible();
+    await expect(page.locator('main').getByRole('link', { name: 'Créer un compte', exact: true })).toHaveAttribute('href', '/inscription');
+    await expect(page.locator('main').getByRole('link', { name: 'Comment ça marche', exact: true })).toHaveAttribute('href', '/fonctionnement');
     await expect(robotsNoindex(page)).toHaveCount(1);
     for (const code of ['gratuit', 'standard', 'pro'])
       await expect(page.getByRole('heading', { name: libelles[code], exact: true }), code).toHaveCount(0);
@@ -115,8 +128,9 @@ test.describe('@nouvelle-structure page tarifs', () => {
 
     const standard = carte(page, 'standard');
     await expect(standard).toContainText('Conseillé');
-    await expect(standard).toContainText(/120\s?€\s*\/\s*an HT/);
-    await expect(standard).toContainText(/soit 10(,00)?\s?€ par mois/);
+    await expect(standard).toContainText(/99\s?€\s*\/\s*an HT/);
+    await expect(standard).toContainText(/soit 8,25\s?€ par mois/);
+    await expect(standard.getByRole('link', { name: /Commencer l'essai gratuit/ })).toBeVisible();
     await expect(standard).toContainText('Broutards et pesées sans limite');
     await expect(page.getByText('Conseillé', { exact: true })).toHaveCount(1);
 
@@ -126,9 +140,13 @@ test.describe('@nouvelle-structure page tarifs', () => {
     await expect(pro).not.toContainText('Conseillé');
     await expect(carte(page, 'gratuit')).toContainText(/Jusqu['’]à 3 broutards en cours/);
 
-    // Durée d'essai et date d'activation lues sur l'API
+    // Durée d'essai et date d'activation lues sur l'API ; la question sur l'activation n'existe qu'en « programme »
     await expect(page.getByText(new RegExp(`${ESSAI} jours`)).first()).toBeVisible();
-    await expect(page.getByText(dateFr(DATE_PROGRAMME)).first()).toBeVisible();
+    await expect(question(page, FAQ_FIN_ESSAI)).toHaveCount(1);
+    await question(page, FAQ_ACTIVATION).click();
+    const reponse = page.locator('details').filter({ has: question(page, FAQ_ACTIVATION) });
+    await expect(reponse).toContainText(`Rien avant le ${dateFr(DATE_PROGRAMME)}.`);
+    await expect(reponse).toContainText(`${ESSAI} jours d'essai offerts`);
 
     await expect(robotsNoindex(page)).toHaveCount(0);
     await expect(lienEntete(page)).not.toHaveCount(0);
@@ -146,7 +164,8 @@ test.describe('@nouvelle-structure page tarifs', () => {
     await expect(carte(page, 'gratuit')).toBeVisible();
     await expect(page.getByRole('heading', { name: libelles.pro, exact: true })).toHaveCount(0);
     await expect(page.getByText(new RegExp(`${ESSAI} jours`)).first()).toBeVisible();
-    await expect(page.getByText(dateFr(aujourdhui()))).toHaveCount(0);
+    await expect(question(page, FAQ_ACTIVATION)).toHaveCount(0);
+    await expect(question(page, FAQ_FIN_ESSAI)).toHaveCount(1);
     await expect(robotsNoindex(page)).toHaveCount(0);
     await expect(lienEntete(page)).not.toHaveCount(0);
     await expect(lienPied(page)).not.toHaveCount(0);
@@ -188,5 +207,21 @@ test.describe('@nouvelle-structure page tarifs', () => {
     await lien.click();
     await expect(page).toHaveURL(/\/tarifs$/);
     await expect(carte(page, 'standard')).toBeVisible();
+    // Sans essai (0 jour) : boutons « Créer un compte », pas de question sur la fin de l'essai
+    await expect(carte(page, 'standard').getByRole('link', { name: /^Créer un compte/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Commencer l'essai gratuit/ })).toHaveCount(0);
+    await expect(question(page, FAQ_FIN_ESSAI)).toHaveCount(0);
+  });
+
+  test('erreur de chargement : message et bouton « Réessayer » qui recharge les tarifs', async ({ page }) => {
+    await reglerEtat('programme');
+    let coupe = true;
+    await page.route('**/api/public/tarifs', (route) => (coupe ? route.abort('failed') : route.continue()));
+    await page.goto('/tarifs');
+    await expect(page.getByRole('alert').filter({ hasText: "Les tarifs n'ont pas pu être chargés" })).toBeVisible();
+    coupe = false;
+    await page.getByRole('button', { name: 'Réessayer' }).click();
+    await expect(carte(page, 'standard')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Réessayer' })).toHaveCount(0);
   });
 });
