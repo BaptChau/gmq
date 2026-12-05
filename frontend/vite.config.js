@@ -1,7 +1,10 @@
 import { defineConfig, loadEnv } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { existsSync, readFileSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const racine = dirname(fileURLToPath(import.meta.url));
 
 /**
  * `vite preview` comme nginx en production : une adresse sans page pré-rendue
@@ -36,6 +39,13 @@ export default defineConfig(({ mode }) => {
     plugins: [vue(), page404Preview()],
     server: { port: 5173, proxy },
     preview: { proxy },
+    // Deux pages : le site + l'appli (index.html, pré-rendu par vite-ssg) et le back-office
+    // (admin.html, application à part, jamais pré-rendue, servie sur backof.<domaine>).
+    build: {
+      rollupOptions: {
+        input: { app: resolve(racine, 'index.html'), admin: resolve(racine, 'admin.html') },
+      },
+    },
     // Pré-rendu (vite-ssg build) : un fichier HTML par route, ex. dist/gmq.html
     ssgOptions: {
       dirStyle: 'flat',
