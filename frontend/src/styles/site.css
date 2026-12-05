@@ -187,6 +187,7 @@ section.tarifs-formules { padding: 0 0 72px; border-top: none; }
 .tarif-puces li { display: flex; gap: 10px; }
 .tarif-puces svg { flex: none; width: 22px; height: 22px; margin-top: 2px; color: var(--accent); }
 .tarif .btn { width: 100%; }
+.tarifs-inclus { margin-top: 28px; }
 .tarifs-note { margin: 20px 0 0; text-align: center; color: var(--muted); font-size: 0.9rem; }
 
 /* Conditions de vente : sections encore à rédiger */

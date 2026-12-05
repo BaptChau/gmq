@@ -69,7 +69,11 @@ sur `/mes-broutards` ; la déconnexion ramène à `/`, une session expirée à `
   `styles/appli.css` (application, limité à `.appli`) ;
 - `admin/` : le back-office, application Vue à part (entrée `admin.html`, routeur en `#/…`, client `admin/api.js`,
   jamais pré-rendu ni indexé) ; `erreurs.js` : erreurs d'API avec leur code d'incident (bandeau `BandeauErreur.vue`) ;
-  `rapportErreurs.js` : remontée des erreurs du navigateur vers `/api/logs/client` (5 par session au plus).
+  `rapportErreurs.js` : remontée des erreurs du navigateur vers `/api/logs/client` (5 par session au plus) ;
+- `pages/Tarifs.vue` : formules lues sur `/api/public/tarifs` après l'hydratation (liens « Tarifs » et
+  « Conditions de vente » affichés seulement une fois les abonnements programmés) ; les textes que l'API ne fournit
+  pas (description et lignes de chaque formule, note sous les prix, réponse « paiement » de la FAQ) se modifient
+  dans `pages/tarifs.config.js`. `/conditions-de-vente` est à rédiger avant l'activation (page non indexée).
 
 **Référencement** : au build, chaque route est pré-rendue en HTML complet (`dist/index.html`, `dist/gmq.html`…) avec
 son `<title>` et sa meta description (`useHead` dans chaque page), puis l'application Vue reprend la page dans le
