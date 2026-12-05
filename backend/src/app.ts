@@ -1,5 +1,5 @@
 import express from 'express';
-import type { Express, Request } from 'express';
+import type { ErrorRequestHandler, Express, Request } from 'express';
 import cors from 'cors';
 import db, { calculerGmq, RENDEMENT_DEFAUT, RENDEMENTS_AUTORISES, EMAIL_ANCIENNES_DONNEES, MOTIFS_SORTIE } from './db.js';
 import { authRequis, exploitantConnecte, hacherMotDePasse, verifierMotDePasse, signerJeton } from './auth.js';
@@ -227,7 +227,7 @@ app.post('/api/meres', (req, res) => {
     res.status(201).json(db.prepare<[number | bigint], Mere>('SELECT * FROM meres WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
     if (estErreurUnique(e)) return res.status(409).json({ error: 'Ce numéro de mère existe déjà' });
-    res.status(500).json({ error: String(e) });
+    throw e; // erreur inattendue : gestionnaire d'erreurs final (500 JSON)
   }
 });
 
@@ -242,7 +242,7 @@ app.put('/api/meres/:id', (req, res) => {
     if (info.changes === 0) return res.status(404).json({ error: 'Mère introuvable' });
   } catch (e) {
     if (estErreurUnique(e)) return res.status(409).json({ error: 'Ce numéro de mère existe déjà' });
-    return res.status(500).json({ error: String(e) });
+    throw e; // erreur inattendue : gestionnaire d'erreurs final (500 JSON)
   }
   res.json(db.prepare<[string], Mere>('SELECT * FROM meres WHERE id = ?').get(req.params.id));
 });
@@ -304,7 +304,7 @@ app.post('/api/broutards', (req, res) => {
     res.status(201).json(enrichirBroutard(getBroutard(exploitantId, numero)!));
   } catch (e) {
     if (estErreurUnique(e)) return res.status(409).json({ error: 'Ce numéro de broutard existe déjà' });
-    res.status(500).json({ error: String(e) });
+    throw e; // erreur inattendue : gestionnaire d'erreurs final (500 JSON)
   }
 });
 
@@ -453,5 +453,33 @@ app.delete('/api/pesees/:id', (req, res) => {
   if (info.changes === 0) return res.status(404).json({ error: 'Pesée introuvable' });
   res.status(204).end();
 });
+
+/* ---------------------- GESTION DES ERREURS ---------------------- */
+
+// Erreurs levées par express.json() (body-parser) : `type` et `status` 4xx.
+function erreurCorps(err: unknown): { status: number; type?: unknown } | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const { status, type } = err as { status?: unknown; type?: unknown };
+  return typeof status === 'number' && status >= 400 && status < 500 ? { status, type } : null;
+}
+
+// Gestionnaire final : toujours une réponse JSON, jamais de page HTML ni de pile d'appel.
+const gestionnaireErreurs: ErrorRequestHandler = (err: unknown, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const corpsInvalide = erreurCorps(err);
+  if (corpsInvalide) {
+    const error =
+      corpsInvalide.type === 'entity.parse.failed'
+        ? 'Corps de requête JSON invalide'
+        : corpsInvalide.type === 'entity.too.large'
+          ? 'Corps de requête trop volumineux'
+          : 'Requête invalide';
+    res.status(corpsInvalide.status).json({ error });
+    return;
+  }
+  console.error(err);
+  res.status(500).json({ error: 'Erreur interne du serveur' });
+};
+app.use(gestionnaireErreurs);
 
 export default app;
